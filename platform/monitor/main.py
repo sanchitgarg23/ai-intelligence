@@ -33,7 +33,10 @@ DB_LOCK_WAITS = Gauge("db_lock_waits", "Database sessions waiting for a lock")
 # A short window reacts fast and forgets a brief restart quickly.
 WINDOW = "15s"
 QUERIES = {
-    "success": f'sum(rate(checkouts_total{{outcome="success"}}[{WINDOW}])) / sum(rate(checkouts_total[{WINDOW}]))',
+    # Requests turned away by a rate limit are reported separately, not as failures.
+    "success": f'sum(rate(checkouts_total{{outcome="success"}}[{WINDOW}])) / '
+               f'sum(rate(checkouts_total{{outcome=~"success|failure"}}[{WINDOW}]))',
+    "limited": f'sum(rate(checkouts_total{{outcome="limited"}}[{WINDOW}]))',
     "p95": f"histogram_quantile(0.95, sum by (le) (rate(checkout_duration_seconds_bucket[{WINDOW}])))",
     "traffic": f"sum(rate(checkouts_total[{WINDOW}]))",
 }

@@ -9,6 +9,8 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any
 
+from shoplib.controls import start_background_warnings
+
 # A ContextVar is a variable with a separate value for each request being handled,
 # so two checkouts running at the same time never mix up their request ids.
 request_id_var: ContextVar[str | None] = ContextVar("request_id", default=None)
@@ -62,7 +64,9 @@ def setup_logging(service: str) -> logging.Logger:
         logging.getLogger(name).handlers = []
     logging.getLogger("uvicorn.access").disabled = True
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    return logging.getLogger(service)
+    logger = logging.getLogger(service)
+    start_background_warnings(service, logger)
+    return logger
 
 
 def event(logger: logging.Logger, level: int, message: str, **fields: Any) -> None:

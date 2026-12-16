@@ -21,10 +21,21 @@ def merge_items(items: list[dict[str, int]]) -> list[tuple[int, int]]:
     return sorted(totals.items())
 
 
+def units_per_pack(product_id: int, packaging: str) -> int:
+    """How many units one pack holds; needed to tell the warehouse what to pick."""
+    try:
+        return int(json.loads(packaging)["units_per_pack"])
+    except (ValueError, KeyError, TypeError) as error:
+        raise ValueError(f"cannot read packaging data of product {product_id}") from error
+
+
 async def reserve(conn: Any, order_id: str, items: list[dict[str, int]]) -> None:
     merged = merge_items(items)
+    await conn.fetchval("SELECT allocate_warehouse()")
     async with conn.transaction():  # all products are reserved, or none
         for product_id, quantity in merged:
+            packaging = await conn.fetchval("SELECT packaging FROM stock WHERE product_id = $1", product_id)
+            units_per_pack(product_id, packaging)
             updated = await conn.fetchval(
                 "UPDATE stock SET quantity = quantity - $2 "
                 "WHERE product_id = $1 AND quantity >= $2 RETURNING product_id",

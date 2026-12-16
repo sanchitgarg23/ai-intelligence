@@ -94,7 +94,7 @@ async function refresh() {
     if (n && n.down.length) banner.textContent += ` — not answering: ${n.down.join(", ")}`;
     $("success").textContent = percent(n?.success);
     $("p95").textContent = seconds(n?.p95);
-    $("traffic").textContent = rate(n?.traffic);
+    $("traffic").textContent = rate(n?.traffic) + (n?.limited > 0.05 ? ` (${rate(n.limited)} limited)` : "");
     line("success", percent); line("p95", seconds); line("traffic", rate);
     const pools = $("pools"); pools.replaceChildren();
     for (const [service, pool] of Object.entries(n?.pools ?? {})) {

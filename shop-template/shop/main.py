@@ -10,18 +10,22 @@ import httpx
 import redis.asyncio as redis
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
-from prometheus_client import Gauge
+from prometheus_client import Counter, Gauge
 from pydantic import BaseModel, Field
 
 import catalog
 import checkout
 import settings
+from shoplib.controls import operator_settings
 from shoplib.db import create_pool
+from shoplib.limit import TokenBucket
 from shoplib.logs import event, request_id_var, setup_logging
-from shoplib.web import instrument, outgoing_headers
+from shoplib.web import client_limits, instrument, outgoing_headers
 
 logger = setup_logging("shop")
 REDIS_UP = Gauge("redis_up", "1 if Redis answers, 0 if not")
+LIMITED = Counter("requests_limited_total", "Checkouts turned away by the rate limit")
+rate_limit = TokenBucket()
 
 
 class Downstream:
@@ -59,15 +63,26 @@ async def watch_redis(cache: redis.Redis) -> None:
         await asyncio.sleep(2)
 
 
+async def keep_cache_fresh(cache: redis.Redis, pool: Any) -> None:
+    while True:
+        try:
+            await catalog.refresh(cache, pool, settings.PRODUCT_CACHE_TTL_SECONDS, logger)
+        except Exception as error:
+            event(logger, logging.WARNING, "could not refresh product list", reason=type(error).__name__)
+        await asyncio.sleep(settings.PRODUCT_REFRESH_SECONDS)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.pool = await create_pool()
     app.state.cache = redis.from_url("redis://redis:6379", socket_timeout=0.3, socket_connect_timeout=0.3)
-    app.state.client = httpx.AsyncClient(timeout=settings.DOWNSTREAM_TIMEOUT_SECONDS)
-    watcher = asyncio.create_task(watch_redis(app.state.cache))
+    app.state.client = httpx.AsyncClient(timeout=settings.DOWNSTREAM_TIMEOUT_SECONDS, limits=client_limits())
+    tasks = [asyncio.create_task(watch_redis(app.state.cache)),
+             asyncio.create_task(keep_cache_fresh(app.state.cache, app.state.pool))]
     event(logger, logging.INFO, "service started")
     yield
-    watcher.cancel()
+    for task in tasks:
+        task.cancel()
     await app.state.client.aclose()
     await app.state.cache.aclose()
     await app.state.pool.close()
@@ -94,6 +109,9 @@ async def products() -> list[dict[str, Any]]:
 
 @app.post("/checkout")
 async def do_checkout(request: CheckoutRequest) -> JSONResponse:
+    if not rate_limit.allow(operator_settings().get("rate_limit_per_second")):
+        LIMITED.inc()
+        return JSONResponse({"status": "too many requests"}, status_code=429)
     prices = {product["id"]: product["price_cents"] for product in await products()}
     result = await checkout.process_checkout(
         uuid.uuid4().hex, request.customer, [item.model_dump() for item in request.items],

@@ -14,11 +14,13 @@ x-healthcheck: &healthcheck
 x-db-env: &db-env
   DATABASE_URL: postgresql://shop:${POSTGRES_PASSWORD:?run "python run.py up" to create .env}@postgres:5432/shop
   LOG_DIR: /logs
+  CONTROL_DIR: /control
 
 x-shop-service: &shop-service
   <<: *python
   environment: *db-env
   mem_limit: 256m
+  memswap_limit: 256m   # no swap: running out of memory is a real stop
   healthcheck: *healthcheck
   depends_on:
     postgres: {condition: service_healthy}
@@ -46,32 +48,32 @@ services:
     <<: *python
     build: ./platform
     command: ["uvicorn", "provider.main:app", "--host", "0.0.0.0", "--port", "8000"]
-    environment: {SERVICE_NAME: provider-primary, LOG_DIR: /logs}
+    environment: {SERVICE_NAME: provider-primary, LOG_DIR: /logs, CONTROL_DIR: /control}
     healthcheck: *healthcheck
-    volumes: ["./data/logs:/logs", "./data/state:/state:ro"]
+    volumes: ["./data/logs:/logs", "./data/state:/state:ro", "./lab/runtime:/control:ro"]
 
   provider-backup:
     <<: *python
     command: ["uvicorn", "provider.main:app", "--host", "0.0.0.0", "--port", "8000"]
-    environment: {SERVICE_NAME: provider-backup, LOG_DIR: /logs}
+    environment: {SERVICE_NAME: provider-backup, LOG_DIR: /logs, CONTROL_DIR: /control}
     healthcheck: *healthcheck
-    volumes: ["./data/logs:/logs", "./data/state:/state:ro"]
+    volumes: ["./data/logs:/logs", "./data/state:/state:ro", "./lab/runtime:/control:ro"]
     depends_on: {provider-primary: {condition: service_started}}
 
   inventory:
     <<: *shop-service
     command: ["uvicorn", "main:app", "--app-dir", "/app", "--host", "0.0.0.0", "--port", "8000"]
-    volumes: ["./shop-repo/inventory:/app:ro", "./data/logs:/logs", "./data/state:/state:ro"]
+    volumes: ["./shop-repo/inventory:/app:ro", "./data/logs:/logs", "./data/state:/state:ro", "./lab/runtime:/control:ro"]
 
   payments:
     <<: *shop-service
     command: ["uvicorn", "main:app", "--app-dir", "/app", "--host", "0.0.0.0", "--port", "8000"]
-    volumes: ["./shop-repo/payments:/app:ro", "./data/logs:/logs", "./data/state:/state:ro"]
+    volumes: ["./shop-repo/payments:/app:ro", "./data/logs:/logs", "./data/state:/state:ro", "./lab/runtime:/control:ro"]
 
   shop:
     <<: *shop-service
     command: ["uvicorn", "main:app", "--app-dir", "/app", "--host", "0.0.0.0", "--port", "8000"]
-    volumes: ["./shop-repo/shop:/app:ro", "./data/logs:/logs", "./data/state:/state:ro"]
+    volumes: ["./shop-repo/shop:/app:ro", "./data/logs:/logs", "./data/state:/state:ro", "./lab/runtime:/control:ro"]
     ports: ["127.0.0.1:${SHOP_PORT:-8000}:8000"]
 
   loadgen:
@@ -80,6 +82,8 @@ services:
     environment:
       LOAD_RPS: ${LOAD_RPS:-5}
       LOAD_SEED: ${LOAD_SEED:-42}
+      CONTROL_DIR: /control
+    volumes: ["./lab/runtime:/control:ro"]
     depends_on:   # no customers until the shop is ready, or startup would look like an outage
       shop: {condition: service_healthy}
       inventory: {condition: service_healthy}

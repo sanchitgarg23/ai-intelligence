@@ -56,8 +56,9 @@ async def reserve(request: ReserveRequest) -> JSONResponse:
         FAILURES.labels("out_of_stock").inc()
         event(logger, logging.WARNING, str(error), order_id=request.order_id)
         return JSONResponse({"error": "out of stock"}, status_code=409)
-    except Exception:
+    except Exception as error:
         FAILURES.labels("error").inc()
+        event(logger, logging.ERROR, str(error) or type(error).__name__, order_id=request.order_id)
         raise
     event(logger, logging.INFO, "stock reserved", order_id=request.order_id)
     return JSONResponse({"status": "reserved"})

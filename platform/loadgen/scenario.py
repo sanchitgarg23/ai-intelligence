@@ -8,8 +8,11 @@ POPULARITY = [1 / rank for rank in range(1, len(PRODUCT_IDS) + 1)]
 CUSTOMERS = ["Asha", "Ben", "Chen", "Divya", "Elena", "Farid", "Grace", "Hugo", "Isha", "Jonas"]
 
 
-def next_checkout(rng: random.Random) -> dict[str, Any]:
-    products = rng.choices(PRODUCT_IDS, weights=POPULARITY, k=rng.randint(1, 3))
+def next_checkout(rng: random.Random, available: set[int] | None = None) -> dict[str, Any]:
+    """Customers only buy what the shop currently lists."""
+    listed = [(p, w) for p, w in zip(PRODUCT_IDS, POPULARITY) if not available or p in available]
+    ids, weights = zip(*listed)
+    products = rng.choices(ids, weights=weights, k=rng.randint(1, 3))
     return {
         "customer": rng.choice(CUSTOMERS),
         "items": [{"product_id": p, "quantity": rng.randint(1, 3)} for p in dict.fromkeys(products)],

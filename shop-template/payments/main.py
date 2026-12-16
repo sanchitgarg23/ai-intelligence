@@ -12,9 +12,10 @@ from pydantic import BaseModel, Field
 
 import charge
 import settings
+from shoplib.controls import operator_settings
 from shoplib.db import ACQUIRE_TIMEOUT_SECONDS, create_pool
 from shoplib.logs import event, setup_logging
-from shoplib.web import instrument, outgoing_headers
+from shoplib.web import client_limits, instrument, outgoing_headers
 
 logger = setup_logging("payments")
 FAILURES = Counter("payment_failures_total", "Payments that failed", ["reason"])
@@ -35,20 +36,21 @@ class HttpProvider:
 
 
 class Payments:
-    def __init__(self, pool: Any) -> None:
+    def __init__(self, pool: Any, provider: str) -> None:
         self.pool = pool
+        self.provider = provider
 
     async def save(self, order_id: str, amount_cents: int, status: str) -> None:
         async with self.pool.acquire(timeout=ACQUIRE_TIMEOUT_SECONDS) as conn:
             await conn.execute(
                 "INSERT INTO payments (order_id, amount_cents, status, provider) VALUES ($1, $2, $3, $4)",
-                order_id, amount_cents, status, settings.ACTIVE_PROVIDER)
+                order_id, amount_cents, status, self.provider)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.pool = await create_pool()
-    app.state.client = httpx.AsyncClient(timeout=settings.PROVIDER_TIMEOUT_SECONDS)
+    app.state.client = httpx.AsyncClient(timeout=settings.PROVIDER_TIMEOUT_SECONDS, limits=client_limits())
     event(logger, logging.INFO, "service started")
     yield
     await app.state.client.aclose()
@@ -67,9 +69,10 @@ class ChargeRequest(BaseModel):
 @app.post("/charge")
 async def do_charge(request: ChargeRequest) -> JSONResponse:
     urls = {"primary": settings.PRIMARY_PROVIDER_URL, "backup": settings.BACKUP_PROVIDER_URL}
+    name = operator_settings().get("payment_provider", settings.ACTIVE_PROVIDER)
     outcome = await charge.take_payment(
         request.order_id, request.amount_cents,
-        HttpProvider(app.state.client, urls[settings.ACTIVE_PROVIDER]), Payments(app.state.pool), logger)
+        HttpProvider(app.state.client, urls[name]), Payments(app.state.pool, name), logger)
     if outcome.failure_reason:
         FAILURES.labels(outcome.failure_reason).inc()
     return JSONResponse({"status": outcome.status}, status_code=outcome.status_code)

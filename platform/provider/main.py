@@ -5,13 +5,15 @@ import os
 import random
 import uuid
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
+from shoplib.controls import environment_settings
 from shoplib.logs import event, setup_logging
 from shoplib.web import instrument
 
-logger = setup_logging(os.environ.get("SERVICE_NAME", "provider"))
+NAME = os.environ.get("SERVICE_NAME", "provider")
+logger = setup_logging(NAME)
 app = FastAPI(title="mock payment provider")
 instrument(app, logger)
 
@@ -23,6 +25,11 @@ class ChargeRequest(BaseModel):
 
 @app.post("/charge")
 async def charge(request: ChargeRequest) -> dict[str, str]:
-    await asyncio.sleep(random.uniform(0.02, 0.08))  # a realistic network delay
+    conditions = environment_settings(NAME)
+    low, high = conditions.get("latency_seconds", (0.02, 0.08))  # a realistic network delay
+    await asyncio.sleep(random.uniform(low, high))
+    if random.random() < conditions.get("error_rate", 0.0):
+        event(logger, logging.ERROR, "charge could not be processed", order_id=request.order_id)
+        raise HTTPException(status_code=503, detail="temporarily unavailable")
     event(logger, logging.INFO, "charge accepted", order_id=request.order_id)
     return {"status": "approved", "transaction_id": uuid.uuid4().hex}

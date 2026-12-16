@@ -4,6 +4,7 @@ import time
 import uuid
 from collections.abc import Awaitable, Callable
 
+import httpx
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
@@ -17,6 +18,15 @@ REQUEST_ID_HEADER = "X-Request-ID"
 REQUESTS = Counter("http_requests_total", "Requests handled", ["route", "status"])
 LATENCY = Histogram("http_request_duration_seconds", "Response time", ["route"],
                     buckets=(0.025, 0.05, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 2.5, 3, 5, 10))
+
+
+def client_limits() -> httpx.Limits:
+    """No queue for outgoing connections: every call has its own timeout anyway.
+
+    With a fixed limit, httpcore can lose a slot for good when a request times out while queuing,
+    and after an overload the service would stay stuck until restarted.
+    """
+    return httpx.Limits(max_connections=None, max_keepalive_connections=20)
 
 
 def outgoing_headers() -> dict[str, str]:
