@@ -1,0 +1,13 @@
+global:
+  scrape_interval: 2s
+  scrape_timeout: 2s
+scrape_configs:
+  - job_name: services
+    static_configs:
+      - {targets: ["shop:8000"], labels: {service: shop}}
+      - {targets: ["inventory:8000"], labels: {service: inventory}}
+      - {targets: ["payments:8000"], labels: {service: payments}}
+      - {targets: ["provider-primary:8000"], labels: {service: provider-primary}}
+      - {targets: ["provider-backup:8000"], labels: {service: provider-backup}}
+      - {targets: ["loadgen:8000"], labels: {service: loadgen}}
+      - {targets: ["monitor:8000"], labels: {service: monitor}}

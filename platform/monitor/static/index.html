@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shop status</title>
+<style>
+  :root { color-scheme: light; --page:#f9f9f7; --surface:#fcfcfb; --ink:#0b0b0b; --muted:#52514e;
+          --line:#e1e0d9; --series:#2a78d6; --good:#0ca30c; --bad:#d03b3b; }
+  @media (prefers-color-scheme: dark) {
+    :root { color-scheme: dark; --page:#0d0d0d; --surface:#1a1a19; --ink:#ffffff; --muted:#c3c2b7;
+            --line:#2c2c2a; --series:#3987e5; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:15px/1.45 system-ui,sans-serif; }
+  main { max-width:920px; margin:0 auto; padding:20px 16px 48px; }
+  h1 { font-size:20px; margin:0 0 12px; } h2 { font-size:15px; margin:24px 0 8px; }
+  .card { background:var(--surface); border:1px solid var(--line); border-radius:8px; padding:12px; }
+  #banner { border-left:4px solid var(--good); }
+  #banner.bad { border-left-color:var(--bad); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:12px; margin-top:12px; }
+  .label { color:var(--muted); } .value { font-size:30px; font-weight:600; }
+  svg { display:block; width:100%; height:48px; overflow:visible; }
+  .hint { color:var(--muted); font-size:12px; min-height:18px; }
+  .meter { height:8px; background:var(--line); border-radius:4px; overflow:hidden; margin:4px 0 10px; }
+  .meter div { height:100%; background:var(--series); border-radius:4px; }
+  .scroll { overflow-x:auto; }
+  table { border-collapse:collapse; width:100%; } th,td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:500; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Shop status</h1>
+  <div id="banner" class="card" role="status">Connecting…</div>
+  <div class="grid">
+    <div class="card"><div class="label">Checkout success</div><div class="value" id="success">–</div>
+      <svg id="success-line" viewBox="0 0 300 48" preserveAspectRatio="none"></svg><div class="hint" id="success-hint">Last 5 minutes</div></div>
+    <div class="card"><div class="label">Response time (p95)</div><div class="value" id="p95">–</div>
+      <svg id="p95-line" viewBox="0 0 300 48" preserveAspectRatio="none"></svg><div class="hint" id="p95-hint">Last 5 minutes</div></div>
+    <div class="card"><div class="label">Traffic</div><div class="value" id="traffic">–</div>
+      <svg id="traffic-line" viewBox="0 0 300 48" preserveAspectRatio="none"></svg><div class="hint" id="traffic-hint">Last 5 minutes</div></div>
+  </div>
+  <h2>Database connections</h2>
+  <div class="card"><div id="pools">–</div><div class="label" id="db">–</div></div>
+  <h2>Latest releases</h2>
+  <div class="card scroll"><table><thead><tr><th>Release</th><th>Service</th><th>Time</th><th>Message</th></tr></thead><tbody id="releases"></tbody></table></div>
+  <h2>Incidents</h2>
+  <div class="card scroll"><table><thead><tr><th>Id</th><th>State</th><th>Alerted</th><th>Symptom</th></tr></thead><tbody id="incidents"></tbody></table></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const percent = v => v == null ? "–" : (v * 100).toFixed(v === 1 ? 0 : 1) + "%";
+const seconds = v => v == null ? "–" : v < 1 ? Math.round(v * 1000) + " ms" : v.toFixed(2) + " s";
+const rate = v => v == null ? "–" : v.toFixed(1) + " /s";
+const clock = t => new Date(t).toLocaleTimeString();
+let history = [];
+
+function line(key, format) {
+  const svg = $(key + "-line");
+  const points = history.filter(h => h[key] != null);
+  if (points.length < 2) { svg.innerHTML = ""; return; }
+  const top = key === "success" ? 1 : Math.max(...points.map(p => p[key])) * 1.15 || 1;
+  const end = history[history.length - 1].time, start = end - 300;
+  const xy = points.map(p => `${((p.time - start) / 300 * 300).toFixed(1)},${(46 - p[key] / top * 44).toFixed(1)}`);
+  svg.innerHTML = `<polyline fill="none" stroke="var(--series)" stroke-width="2" vector-effect="non-scaling-stroke" points="${xy.join(" ")}"/>`;
+  svg.onmousemove = e => {
+    const box = svg.getBoundingClientRect(), at = start + (e.clientX - box.left) / box.width * 300;
+    const near = points.reduce((a, b) => Math.abs(b.time - at) < Math.abs(a.time - at) ? b : a);
+    $(key + "-hint").textContent = `${clock(near.time * 1000)}: ${format(near[key])}`;
+  };
+  svg.onmouseleave = () => $(key + "-hint").textContent = "Last 5 minutes";
+}
+
+function rows(id, items, cells, empty) {
+  const body = $(id); body.replaceChildren();
+  for (const item of items.length ? items : [null]) {
+    const tr = body.insertRow();
+    for (const text of item ? cells(item) : [empty]) tr.insertCell().textContent = text;
+    if (!item) tr.cells[0].colSpan = 4;
+  }
+}
+
+async function refresh() {
+  try {
+    const data = await (await fetch("/api/status")).json();
+    const n = data.numbers; history = data.history;
+    const open = data.incidents.find(i => i.status === "open");
+    const banner = $("banner");
+    banner.classList.toggle("bad", Boolean(open) || !n);
+    if (open) banner.textContent = `✖ ALERT ${open.id}: ${open.symptoms.join("; ")}`;
+    else if (!n || n.success == null) banner.textContent = "… Waiting for measurements";
+    else banner.textContent = "✔ No alert";
+    if (n && n.down.length) banner.textContent += ` — not answering: ${n.down.join(", ")}`;
+    $("success").textContent = percent(n?.success);
+    $("p95").textContent = seconds(n?.p95);
+    $("traffic").textContent = rate(n?.traffic);
+    line("success", percent); line("p95", seconds); line("traffic", rate);
+    const pools = $("pools"); pools.replaceChildren();
+    for (const [service, pool] of Object.entries(n?.pools ?? {})) {
+      const text = document.createElement("div"); text.textContent = `${service}: ${pool.in_use} of ${pool.max} in use`;
+      const meter = document.createElement("div"); meter.className = "meter";
+      const fill = document.createElement("div"); fill.style.width = `${pool.in_use / pool.max * 100}%`;
+      meter.append(fill); pools.append(text, meter);
+    }
+    $("db").textContent = `Open on the database server: ${n?.db_connections ?? "–"} · waiting for a lock: ${n?.db_lock_waits ?? "–"}`;
+    rows("releases", data.releases, r => [r.release_id, r.service, clock(r.time), r.message], "No releases yet");
+    rows("incidents", data.incidents, i => [i.id, i.status, clock(i.alerted_at), i.symptoms.join("; ")], "No incidents");
+  } catch {
+    $("banner").classList.add("bad"); $("banner").textContent = "✖ Cannot reach the monitor";
+  }
+}
+refresh(); setInterval(refresh, 2000);
+</script>
+</body>
+</html>

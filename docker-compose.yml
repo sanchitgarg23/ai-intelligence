@@ -1,0 +1,109 @@
+name: incident-team
+
+x-python: &python
+  image: incident-team-python:1
+  init: true
+  restart: "no"   # a crashed service stays crashed, so the failure is visible
+
+x-healthcheck: &healthcheck
+  test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=2)"]
+  interval: 3s
+  timeout: 3s
+  retries: 20
+
+x-db-env: &db-env
+  DATABASE_URL: postgresql://shop:${POSTGRES_PASSWORD:?run "python run.py up" to create .env}@postgres:5432/shop
+  LOG_DIR: /logs
+
+x-shop-service: &shop-service
+  <<: *python
+  environment: *db-env
+  mem_limit: 256m
+  healthcheck: *healthcheck
+  depends_on:
+    postgres: {condition: service_healthy}
+
+services:
+  postgres:
+    image: postgres:16.6-alpine
+    environment:
+      POSTGRES_USER: shop
+      POSTGRES_DB: shop
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./platform/db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U shop -d shop"]
+      interval: 2s
+      retries: 30
+
+  redis:
+    image: redis:7.4.1-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+
+  provider-primary:
+    <<: *python
+    build: ./platform
+    command: ["uvicorn", "provider.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment: {SERVICE_NAME: provider-primary, LOG_DIR: /logs}
+    healthcheck: *healthcheck
+    volumes: ["./data/logs:/logs", "./data/state:/state:ro"]
+
+  provider-backup:
+    <<: *python
+    command: ["uvicorn", "provider.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment: {SERVICE_NAME: provider-backup, LOG_DIR: /logs}
+    healthcheck: *healthcheck
+    volumes: ["./data/logs:/logs", "./data/state:/state:ro"]
+    depends_on: {provider-primary: {condition: service_started}}
+
+  inventory:
+    <<: *shop-service
+    command: ["uvicorn", "main:app", "--app-dir", "/app", "--host", "0.0.0.0", "--port", "8000"]
+    volumes: ["./shop-repo/inventory:/app:ro", "./data/logs:/logs", "./data/state:/state:ro"]
+
+  payments:
+    <<: *shop-service
+    command: ["uvicorn", "main:app", "--app-dir", "/app", "--host", "0.0.0.0", "--port", "8000"]
+    volumes: ["./shop-repo/payments:/app:ro", "./data/logs:/logs", "./data/state:/state:ro"]
+
+  shop:
+    <<: *shop-service
+    command: ["uvicorn", "main:app", "--app-dir", "/app", "--host", "0.0.0.0", "--port", "8000"]
+    volumes: ["./shop-repo/shop:/app:ro", "./data/logs:/logs", "./data/state:/state:ro"]
+    ports: ["127.0.0.1:${SHOP_PORT:-8000}:8000"]
+
+  loadgen:
+    <<: *python
+    command: ["python", "-m", "loadgen.main"]
+    environment:
+      LOAD_RPS: ${LOAD_RPS:-5}
+      LOAD_SEED: ${LOAD_SEED:-42}
+    depends_on:   # no customers until the shop is ready, or startup would look like an outage
+      shop: {condition: service_healthy}
+      inventory: {condition: service_healthy}
+      payments: {condition: service_healthy}
+      provider-primary: {condition: service_healthy}
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus",
+              "--storage.tsdb.retention.time=24h"]
+    volumes: ["./platform/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    ports: ["127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"]
+
+  monitor:
+    <<: *python
+    command: ["uvicorn", "monitor.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+    environment:
+      <<: *db-env
+      DATA_DIR: /data
+    volumes: ["./data:/data"]
+    ports: ["127.0.0.1:${STATUS_PORT:-8080}:8000"]
+    healthcheck: *healthcheck
+    depends_on:
+      postgres: {condition: service_healthy}
+
+volumes:
+  pgdata:
