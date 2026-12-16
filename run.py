@@ -10,6 +10,8 @@ import venv
 if sys.version_info < (3, 12):
     sys.exit("Python 3.12 or newer is needed.")
 
+from investigation import claude_code, runner, snapshot
+from investigation.ai import AIError
 from lab import incident
 from tools import deploy as deploy_tool
 from tools import logview, stack
@@ -103,6 +105,49 @@ def cmd_reveal(args: argparse.Namespace) -> None:
     print(json.dumps(incident.reveal(args.incident_id), indent=2))
 
 
+def cmd_snapshot(args: argparse.Namespace) -> None:
+    stack.require_tools()
+    folder = snapshot.capture(args.incident_id)
+    print(f"Saved snapshot of {folder.name} in snapshots/{folder.name}/")
+
+
+def cmd_investigate(args: argparse.Namespace) -> None:
+    answer_file = incident.ANSWERS / f"{args.incident_id}.json"
+    if answer_file.exists() and json.loads(answer_file.read_text())["group"] != "practice":
+        sys.exit("That is a test incident. It stays closed until the final evaluation.")
+    identifier, result = runner.run(args.incident_id, args.mode, args.run_number)
+    print(json.dumps(result, indent=2))
+    print(f"\nRead the full record: python run.py trace {identifier}")
+
+
+def cmd_trace(args: argparse.Namespace) -> None:
+    print(runner.trace_file(args.run_id).read_text(encoding="utf-8"))
+
+
+def cmd_practice(args: argparse.Namespace) -> None:
+    from lab import practice
+    if len(practice.recorded()) < 10:
+        stack.require_tools()
+        practice.capture_all()
+    if not args.record_only:
+        print("\n" + practice.investigate_all(args.run_number))
+
+
+def cmd_claude_login(_: argparse.Namespace) -> None:
+    """Sign the claude program in with your own plan. Opens your browser."""
+    binary = claude_code.find_binary()
+    subprocess.run([binary, "auth", "login", "--claudeai"], env=claude_code.clean_environment())
+
+
+def cmd_test_cheating(_: argparse.Namespace) -> None:
+    sys.exit(subprocess.run([test_python(), "-m", "pytest", "tests/cheat", "-v", "-s", "--tb=short"],
+                            cwd=ROOT).returncode)
+
+
+def cmd_usage(_: argparse.Namespace) -> None:
+    print(runner.usage_summary())
+
+
 def test_python() -> str:
     """A private virtual environment for tests, so nothing is installed system-wide."""
     environment = ROOT / ".venv"
@@ -128,7 +173,7 @@ def cmd_check_faults(args: argparse.Namespace) -> None:
     sys.exit(subprocess.run(command, cwd=ROOT).returncode)
 
 
-def main() -> None:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python run.py", description="AI Incident Team")
     commands = parser.add_subparsers(dest="command", required=True)
     for name, function, text in (("up", cmd_up, "start everything"), ("down", cmd_down, "stop everything"),
@@ -161,15 +206,38 @@ def main() -> None:
     check = commands.add_parser("check-faults", help="prove that all faults work (30 to 45 minutes)")
     check.add_argument("--only", nargs="+", help="only these fault ids")
     check.set_defaults(run=cmd_check_faults)
+    snap = commands.add_parser("snapshot", help="record the evidence of an incident")
+    snap.add_argument("incident_id", nargs="?", help="default: the open incident")
+    snap.set_defaults(run=cmd_snapshot)
+    look = commands.add_parser("investigate", help="let the AI agent find the cause (reads only)")
+    look.add_argument("incident_id")
+    look.add_argument("--mode", choices=("single",), default="single")
+    look.add_argument("--run", type=int, default=1, dest="run_number", help="a new number asks the AI again")
+    look.set_defaults(run=cmd_investigate)
+    trace = commands.add_parser("trace", help="show what the agent did")
+    trace.add_argument("run_id")
+    trace.set_defaults(run=cmd_trace)
+    practice = commands.add_parser("practice", help="all 10 practice incidents and a table of results")
+    practice.add_argument("--record-only", action="store_true", help="only record the incidents (needs no AI)")
+    practice.add_argument("--run", type=int, default=1, dest="run_number")
+    practice.set_defaults(run=cmd_practice)
+    commands.add_parser("claude-login", help="sign claude in with your plan").set_defaults(run=cmd_claude_login)
+    commands.add_parser("test-cheating", help="prove the model cannot read the answers").set_defaults(run=cmd_test_cheating)
+    commands.add_parser("usage", help="tokens used by saved AI answers").set_defaults(run=cmd_usage)
     test = commands.add_parser("test", help="run automated tests")
     test.add_argument("--live", action="store_true", help="tests that need the running shop")
     test.set_defaults(run=cmd_test)
-    args = parser.parse_args()
+    return parser
+
+
+def main() -> None:
+    args = build_parser().parse_args()
     try:
         args.run(args)
-    except (ValueError, RuntimeError) as error:
+    except (ValueError, RuntimeError, AIError) as error:
         sys.exit(f"Error: {error}")
     except KeyboardInterrupt:
+        print("\nStopped. Run the same command again to continue.")
         sys.exit(130)
 
 
