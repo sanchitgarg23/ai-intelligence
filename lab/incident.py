@@ -30,7 +30,11 @@ def release_harmless(index: int) -> str:
 
 
 def start_clean(s: Scenario) -> None:
-    stack.reset(quiet=True, before_start={"loadgen": {"rps": s.normal_rps, "seed": s.seed}})
+    start_clean_with(s.normal_rps, s.seed)
+
+
+def start_clean_with(rps: float, seed: int) -> None:
+    stack.reset(quiet=True, before_start={"loadgen": {"rps": round(rps, 1), "seed": seed}})
     if not observe.wait_healthy_for(10, timeout=90):
         raise RuntimeError("the shop did not become healthy after reset")
 

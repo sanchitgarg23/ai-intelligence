@@ -188,7 +188,8 @@ class State(TypedDict, total=False):
 
 class Team:
     def __init__(self, snapshot: Snapshot, client: AIClient, budget: Budget, folder: Path, run_number: int,
-                 time_limit: float, feedback: str = "") -> None:
+                 time_limit: float, feedback: str = "", use_skeptic: bool = True) -> None:
+        self.use_skeptic = use_skeptic
         self.snapshot, self.client, self.budget = snapshot, client, budget
         self.folder, self.run_number = folder, run_number
         self.feedback = f"\n{feedback}\nTake this into account." if feedback else ""  # for the Commander
@@ -403,7 +404,8 @@ class Team:
                 problems.append("the Skeptic disproved that cause; choose another or answer unknown")
             return problems
 
-        advice = ("The Skeptic supported the leader." if verdict and verdict["verdict"] == "supported" else
+        advice = ("If the evidence is weak (no cause has direct evidence) you must answer unknown."
+                  if not self.use_skeptic else "The Skeptic supported the leader." if verdict and verdict["verdict"] == "supported" else
                   "The Skeptic did not fully support the leader. A missing detail does not disprove a cause. Name "
                   "the cause that the evidence on the board supports best and set confidence to match. If the "
                   "evidence is weak (no cause has direct evidence) you must answer unknown.")
@@ -425,7 +427,7 @@ class Team:
         for agent in INVESTIGATORS:  # one step, so they run at the same time and cannot see each other
             graph.add_edge("commander_plan", agent)
             graph.add_edge(agent, "rank")
-        graph.add_edge("rank", "skeptic")
+        graph.add_edge("rank", "skeptic" if self.use_skeptic else "final")
         graph.add_conditional_edges("skeptic", self.after_skeptic, ["follow_up", "final"])
         graph.add_conditional_edges("follow_up", self.after_follow_up, [*INVESTIGATORS, "final"])
         graph.add_edge("final", END)
@@ -433,12 +435,12 @@ class Team:
 
 
 def investigate_team(snapshot: Snapshot, client: AIClient, budget: Budget, folder: Path, run_number: int = 1,
-                     time_limit: float | None = None, feedback: str = "") -> dict[str, Any]:
+                     time_limit: float | None = None, feedback: str = "", use_skeptic: bool = True) -> dict[str, Any]:
     """Runs the team to a result. Running it again after a stop repeats no finished AI call."""
     shutil.rmtree(folder / "evidence", ignore_errors=True)
     (folder / "answer.json").unlink(missing_ok=True)
     limit = float(setting("TEAM_TIME_LIMIT_SECONDS", "900")) if time_limit is None else time_limit
-    team = Team(snapshot, client, budget, folder, run_number, limit, feedback)
+    team = Team(snapshot, client, budget, folder, run_number, limit, feedback, use_skeptic)
     state = team.graph().invoke({}, {"recursion_limit": 50})
     reports: list[Report] = state["reports"]
     last = reports[-1]

@@ -160,6 +160,18 @@ def cmd_check_recovery(args: argparse.Namespace) -> None:
     sys.exit(subprocess.run(command, cwd=ROOT).returncode)
 
 
+def cmd_eval(args: argparse.Namespace) -> None:
+    use_venv()
+    from evaluation import run as evaluation
+    evaluation.evaluate()
+
+
+def cmd_report(_: argparse.Namespace) -> None:
+    use_venv()
+    from evaluation import report
+    print(report.build().split("## Every incident")[0])
+
+
 def cmd_trace(args: argparse.Namespace) -> None:
     print(runner.trace_file(args.run_id).read_text(encoding="utf-8"))
 
@@ -276,6 +288,10 @@ def build_parser() -> argparse.ArgumentParser:
     recheck = commands.add_parser("check-recovery", help="approve the right fix for every fault (about 1 hour)")
     recheck.add_argument("--only", nargs="+")
     recheck.set_defaults(run=cmd_check_recovery)
+    final = commands.add_parser("eval", help="the final evaluation on the 30 test incidents (many hours)")
+    final.add_argument("--resume", action="store_true", help="continue after a stop (finished work is always kept)")
+    final.set_defaults(run=cmd_eval)
+    commands.add_parser("report", help="rebuild the report from saved runs").set_defaults(run=cmd_report)
     commands.add_parser("claude-login", help="sign claude in with your plan").set_defaults(run=cmd_claude_login)
     commands.add_parser("test-cheating", help="prove the model cannot read the answers").set_defaults(run=cmd_test_cheating)
     commands.add_parser("usage", help="tokens used by saved AI answers").set_defaults(run=cmd_usage)

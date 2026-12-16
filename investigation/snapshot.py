@@ -119,7 +119,11 @@ def find_incident(incident_id: str | None) -> dict[str, Any]:
 
 def capture(incident_id: str | None = None, name: str | None = None) -> Path:
     """Write snapshots/<incident id>/ from the running shop."""
-    incident = find_incident(incident_id)
+    return record(find_incident(incident_id), name)
+
+
+def record(incident: dict[str, Any], name: str | None = None) -> Path:
+    """Write the snapshot of an incident that may or may not come from the monitor."""
     target = SNAPSHOTS / (name or incident["id"])
     if target.exists():
         return target
