@@ -1,4 +1,4 @@
-"""The repair actions of the shop. Phase 5 will put human approval in front of them."""
+"""The repair actions of the shop. People run them only through recovery/gate.py, after approval."""
 from typing import Any
 
 from tools import deploy as deploy_tool
@@ -15,6 +15,11 @@ def _change_controls(**changes: Any) -> None:
 
 def rollback_release(service: str) -> None:
     deploy_tool.rollback(stack.REPO, stack.LOG, service, lambda name: stack.restart(name, quiet=True))
+
+
+def restore_release(service: str, release_id: str) -> None:
+    """Put a release that was rolled back into service again."""
+    deploy_tool.rollback(stack.REPO, stack.LOG, service, lambda name: stack.restart(name, quiet=True), release_id)
 
 
 def restart_service(service: str) -> None:
@@ -35,11 +40,23 @@ def switch_payment_provider(provider: str) -> None:
     _change_controls(payment_provider=provider)
 
 
-def end_db_session() -> None:
-    """End sessions that hold a transaction open while doing nothing."""
+def remove_rate_limit() -> None:
+    _change_controls(rate_limit_per_second=None)
+
+
+def end_db_session(pids: list[int] | None = None) -> None:
+    """End sessions that hold a transaction open while doing nothing (only `pids`, if given)."""
+    if pids is not None:
+        for pid in pids:
+            stack.psql(f"SELECT pg_terminate_backend({int(pid)})")
+        return
     stack.psql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
                "WHERE state = 'idle in transaction' AND xact_start < now() - interval '10 seconds'")
 
 
 def quarantine_record(product_id: int) -> None:
     stack.psql(f"UPDATE products SET quarantined = TRUE WHERE id = {int(product_id)}")
+
+
+def release_record(product_id: int) -> None:
+    stack.psql(f"UPDATE products SET quarantined = FALSE WHERE id = {int(product_id)}")

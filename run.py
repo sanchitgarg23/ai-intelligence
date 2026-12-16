@@ -133,6 +133,33 @@ def cmd_compare(args: argparse.Namespace) -> None:
     print(runner.compare(args.incident_id))
 
 
+def cmd_incident(args: argparse.Namespace) -> None:
+    stack.require_tools()
+    use_venv()
+    answer_file = incident.ANSWERS / f"{args.incident_id}.json"
+    if answer_file.exists() and json.loads(answer_file.read_text())["group"] != "practice":
+        sys.exit("That is a test incident. It stays closed until the final evaluation.")
+    from recovery import app
+    app.serve(args.incident_id, args.mode, not args.no_browser)
+
+
+def cmd_audit(_: argparse.Namespace) -> None:
+    from recovery.audit import Audit
+    audit = Audit(ROOT / "runs" / "audit.jsonl")
+    for entry in audit.entries():
+        print(f"{entry['time']}  {entry['incident']}  {entry['event']:<9} by {entry['who']}: "
+              f"{entry.get('action', '')}  {entry.get('result', '')}")
+    print("The record is intact." if audit.intact() else "WARNING: the record was edited or damaged.")
+
+
+def cmd_check_recovery(args: argparse.Namespace) -> None:
+    stack.require_tools()
+    command = [test_python(), "-m", "pytest", "tests/recovery", "-v", "-s", "--tb=short"]
+    if args.only:
+        command += ["-k", " or ".join(args.only)]
+    sys.exit(subprocess.run(command, cwd=ROOT).returncode)
+
+
 def cmd_trace(args: argparse.Namespace) -> None:
     print(runner.trace_file(args.run_id).read_text(encoding="utf-8"))
 
@@ -240,6 +267,15 @@ def build_parser() -> argparse.ArgumentParser:
     both = commands.add_parser("compare", help="single agent and team answers side by side")
     both.add_argument("incident_id")
     both.set_defaults(run=cmd_compare)
+    desk = commands.add_parser("incident", help="open the approval page of an incident")
+    desk.add_argument("incident_id")
+    desk.add_argument("--mode", choices=("team", "single"), default="team")
+    desk.add_argument("--no-browser", action="store_true")
+    desk.set_defaults(run=cmd_incident)
+    commands.add_parser("audit", help="who proposed, approved and ran what").set_defaults(run=cmd_audit)
+    recheck = commands.add_parser("check-recovery", help="approve the right fix for every fault (about 1 hour)")
+    recheck.add_argument("--only", nargs="+")
+    recheck.set_defaults(run=cmd_check_recovery)
     commands.add_parser("claude-login", help="sign claude in with your plan").set_defaults(run=cmd_claude_login)
     commands.add_parser("test-cheating", help="prove the model cannot read the answers").set_defaults(run=cmd_test_cheating)
     commands.add_parser("usage", help="tokens used by saved AI answers").set_defaults(run=cmd_usage)

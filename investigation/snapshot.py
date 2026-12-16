@@ -117,15 +117,15 @@ def find_incident(incident_id: str | None) -> dict[str, Any]:
     raise ValueError(f"the running shop has no incident {incident_id or 'that is open'}")
 
 
-def capture(incident_id: str | None = None) -> Path:
+def capture(incident_id: str | None = None, name: str | None = None) -> Path:
     """Write snapshots/<incident id>/ from the running shop."""
     incident = find_incident(incident_id)
-    target = SNAPSHOTS / incident["id"]
+    target = SNAPSHOTS / (name or incident["id"])
     if target.exists():
         return target
     end = datetime.now(timezone.utc).timestamp()
     start = epoch(incident["started_at"]) - HISTORY_SECONDS
-    temporary = SNAPSHOTS / f".{incident['id']}"
+    temporary = SNAPSHOTS / f".{target.name}"
     shutil.rmtree(temporary, ignore_errors=True)
     temporary.mkdir(parents=True)
 

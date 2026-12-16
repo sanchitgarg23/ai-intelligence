@@ -46,11 +46,13 @@ def as_data(evidence_id: str, text: str) -> str:
     return f'<data evidence_id="{evidence_id}">\n{safe}\n</data>' if evidence_id else safe
 
 
-def first_messages(snapshot: Snapshot) -> list[dict[str, Any]]:
+def first_messages(snapshot: Snapshot, feedback: str = "") -> list[dict[str, Any]]:
     incident = snapshot.incident
     system = INSTRUCTIONS + "\n".join(f"- {name}: {text}" for name, text in answers.CATEGORIES.items())
     user = (f"Alert {incident['id']}. Symptoms: {'; '.join(incident['symptoms'])}.\n"
             f"The trouble started about {incident['started_at']} (UTC). Find the cause.")
+    if feedback:
+        user += f"\n{feedback}\nTake this into account."
     return [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
 
@@ -62,13 +64,14 @@ def parse_arguments(text: Any) -> dict[str, Any] | None:
     return value if isinstance(value, dict) else None
 
 
-def investigate(snapshot: Snapshot, client: AIClient, budget: Budget, folder: Path, run_number: int = 1) -> dict[str, Any]:
+def investigate(snapshot: Snapshot, client: AIClient, budget: Budget, folder: Path, run_number: int = 1,
+                feedback: str = "") -> dict[str, Any]:
     """Runs to a result. Running it again after a stop repeats no finished AI call."""
     trace = Trace(folder, snapshot.incident["id"], client.config.model)
     shutil.rmtree(folder / "evidence", ignore_errors=True)  # no leftovers from an earlier run of this name
     (folder / "answer.json").unlink(missing_ok=True)
     toolbox = Toolbox(snapshot, folder / "evidence")
-    messages = first_messages(snapshot)
+    messages = first_messages(snapshot, feedback)
     used_calls = prompt_tokens = completion_tokens = rejections = silent = cached_calls = ai_calls = 0
     seconds = 0.0
     result: dict[str, Any] | None = None

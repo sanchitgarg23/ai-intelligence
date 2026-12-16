@@ -188,9 +188,10 @@ class State(TypedDict, total=False):
 
 class Team:
     def __init__(self, snapshot: Snapshot, client: AIClient, budget: Budget, folder: Path, run_number: int,
-                 time_limit: float) -> None:
+                 time_limit: float, feedback: str = "") -> None:
         self.snapshot, self.client, self.budget = snapshot, client, budget
         self.folder, self.run_number = folder, run_number
+        self.feedback = f"\n{feedback}\nTake this into account." if feedback else ""  # for the Commander
         self.deadline = time.monotonic() + time_limit
         self.toolboxes = {name: Toolbox(snapshot, folder / "evidence", allowed, PREFIX[name])
                           for name, allowed in TOOLS.items()}
@@ -315,7 +316,7 @@ class Team:
 
     # ---- graph nodes ------------------------------------------------------------------------------
     def plan(self, state: State) -> State:
-        report = self.work("commander", self.alert() + "\nPost your plan.", PLAN, check_plan, 0,
+        report = self.work("commander", self.alert() + self.feedback + "\nPost your plan.", PLAN, check_plan, 0,
                            self.tokens_left(state), 0)
         self.record([report])
         default = {a: "Look for anything unusual around the start of the trouble." for a in INVESTIGATORS}
@@ -343,7 +344,7 @@ class Team:
         number = state["round"]
         fresh = [r for r in state["reports"] if r.agent in INVESTIGATORS and r.round == number]
         self.record(fresh)
-        task = f"{self.alert()}\nThe incident board:\n{self.board(state)}\nRank the possible causes."
+        task = f"{self.alert()}{self.feedback}\nThe incident board:\n{self.board(state)}\nRank the possible causes."
         report = self.work("commander", task, RANKING, check_ranking, 0, self.tokens_left(state), number)
         self.record([report])
         update: State = {"reports": [report], "ranking": report.value["ranking"] if report.value else []}
@@ -406,7 +407,7 @@ class Team:
                   "The Skeptic did not fully support the leader. A missing detail does not disprove a cause. Name "
                   "the cause that the evidence on the board supports best and set confidence to match. If the "
                   "evidence is weak (no cause has direct evidence) you must answer unknown.")
-        task = (f"{self.alert()}\nThe incident board:\n{self.board(state)}\n{advice}\n"
+        task = (f"{self.alert()}{self.feedback}\nThe incident board:\n{self.board(state)}\n{advice}\n"
                 "Give the final answer. Cite evidence ids from the board.")
         left = max(0, self.budget.tokens - sum(r.prompt_tokens + r.completion_tokens for r in state["reports"]))
         report = self.work("commander", task, answers.SUBMIT, check, 0, left, state["round"])
@@ -432,12 +433,12 @@ class Team:
 
 
 def investigate_team(snapshot: Snapshot, client: AIClient, budget: Budget, folder: Path, run_number: int = 1,
-                     time_limit: float | None = None) -> dict[str, Any]:
+                     time_limit: float | None = None, feedback: str = "") -> dict[str, Any]:
     """Runs the team to a result. Running it again after a stop repeats no finished AI call."""
     shutil.rmtree(folder / "evidence", ignore_errors=True)
     (folder / "answer.json").unlink(missing_ok=True)
     limit = float(setting("TEAM_TIME_LIMIT_SECONDS", "900")) if time_limit is None else time_limit
-    team = Team(snapshot, client, budget, folder, run_number, limit)
+    team = Team(snapshot, client, budget, folder, run_number, limit, feedback)
     state = team.graph().invoke({}, {"recursion_limit": 50})
     reports: list[Report] = state["reports"]
     last = reports[-1]

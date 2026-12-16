@@ -50,6 +50,9 @@ def check(answer: Any, evidence_ids: set[str]) -> list[str]:
             problems.append(f"{field} is missing; it must be one of: {', '.join(allowed)}")
         elif answer[field] not in allowed:
             problems.append(f"{field} must be one of: {', '.join(allowed)}")
+    if answer.get("proposed_action") == "quarantine_record" \
+            and not str(answer.get("action_target") or "").isdigit():
+        problems.append("quarantine_record needs action_target: the product id (a number)")
     confidence = answer.get("confidence")
     if not isinstance(confidence, int) or isinstance(confidence, bool) or not 0 <= confidence <= 100:
         problems.append("confidence must be a whole number from 0 to 100")
