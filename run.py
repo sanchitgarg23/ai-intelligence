@@ -4,6 +4,7 @@ import argparse
 import json
 import subprocess
 import sys
+from pathlib import Path
 import urllib.error
 import venv
 
@@ -115,9 +116,21 @@ def cmd_investigate(args: argparse.Namespace) -> None:
     answer_file = incident.ANSWERS / f"{args.incident_id}.json"
     if answer_file.exists() and json.loads(answer_file.read_text())["group"] != "practice":
         sys.exit("That is a test incident. It stays closed until the final evaluation.")
+    if args.mode == "team":
+        use_venv()
     identifier, result = runner.run(args.incident_id, args.mode, args.run_number)
     print(json.dumps(result, indent=2))
     print(f"\nRead the full record: python run.py trace {identifier}")
+
+
+def use_venv() -> None:
+    """The team needs LangGraph, which is installed in .venv: run the same command again in there."""
+    if Path(sys.prefix).resolve() != (ROOT / ".venv").resolve():
+        sys.exit(subprocess.run([test_python(), str(ROOT / "run.py"), *sys.argv[1:]], cwd=ROOT).returncode)
+
+
+def cmd_compare(args: argparse.Namespace) -> None:
+    print(runner.compare(args.incident_id))
 
 
 def cmd_trace(args: argparse.Namespace) -> None:
@@ -130,7 +143,9 @@ def cmd_practice(args: argparse.Namespace) -> None:
         stack.require_tools()
         practice.capture_all()
     if not args.record_only:
-        print("\n" + practice.investigate_all(args.run_number))
+        if args.mode == "team":
+            use_venv()
+        print("\n" + practice.investigate_all(args.run_number, args.mode))
 
 
 def cmd_claude_login(_: argparse.Namespace) -> None:
@@ -211,7 +226,7 @@ def build_parser() -> argparse.ArgumentParser:
     snap.set_defaults(run=cmd_snapshot)
     look = commands.add_parser("investigate", help="let the AI agent find the cause (reads only)")
     look.add_argument("incident_id")
-    look.add_argument("--mode", choices=("single",), default="single")
+    look.add_argument("--mode", choices=("single", "team"), default="single")
     look.add_argument("--run", type=int, default=1, dest="run_number", help="a new number asks the AI again")
     look.set_defaults(run=cmd_investigate)
     trace = commands.add_parser("trace", help="show what the agent did")
@@ -220,7 +235,11 @@ def build_parser() -> argparse.ArgumentParser:
     practice = commands.add_parser("practice", help="all 10 practice incidents and a table of results")
     practice.add_argument("--record-only", action="store_true", help="only record the incidents (needs no AI)")
     practice.add_argument("--run", type=int, default=1, dest="run_number")
+    practice.add_argument("--mode", choices=("single", "team"), default="single")
     practice.set_defaults(run=cmd_practice)
+    both = commands.add_parser("compare", help="single agent and team answers side by side")
+    both.add_argument("incident_id")
+    both.set_defaults(run=cmd_compare)
     commands.add_parser("claude-login", help="sign claude in with your plan").set_defaults(run=cmd_claude_login)
     commands.add_parser("test-cheating", help="prove the model cannot read the answers").set_defaults(run=cmd_test_cheating)
     commands.add_parser("usage", help="tokens used by saved AI answers").set_defaults(run=cmd_usage)

@@ -52,10 +52,12 @@ def shorten(line: dict[str, Any]) -> dict[str, Any]:
 class Toolbox:
     """The tools of one investigation. `allowed` limits which of them may be used."""
 
-    def __init__(self, snapshot: Snapshot, evidence_dir: Path, allowed: tuple[str, ...] = tuple(DEFINITIONS)) -> None:
+    def __init__(self, snapshot: Snapshot, evidence_dir: Path, allowed: tuple[str, ...] = tuple(DEFINITIONS),
+                 prefix: str = "E") -> None:
         self.snapshot = snapshot
         self.evidence_dir = evidence_dir
         self.allowed = allowed
+        self.prefix = prefix  # each agent of a team numbers its own evidence, so ids never clash
         self.evidence: dict[str, dict[str, Any]] = {}
 
     def definitions(self) -> list[dict[str, Any]]:
@@ -76,7 +78,7 @@ class Toolbox:
         text = json.dumps(result, separators=(",", ":"))
         if len(text) > MAX_RESULT_CHARS:
             text = text[:MAX_RESULT_CHARS] + " ...(cut: narrow your search)"
-        evidence_id = f"E{len(self.evidence) + 1}"
+        evidence_id = f"{self.prefix}{len(self.evidence) + 1}"
         self.evidence[evidence_id] = {"id": evidence_id, "tool": name, "arguments": arguments, "result": text}
         self.evidence_dir.mkdir(parents=True, exist_ok=True)
         (self.evidence_dir / f"{evidence_id}.json").write_text(

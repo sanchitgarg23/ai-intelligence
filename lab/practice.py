@@ -32,13 +32,21 @@ def capture_all() -> None:
         INDEX.write_text(json.dumps(index, indent=2))
 
 
-def investigate_all(number: int = 1) -> str:
+def investigate_all(number: int = 1, mode: str = "single") -> str:
     ids = sorted(recorded().values())  # by random id, so the order says nothing about the fault
     rows: list[dict[str, Any]] = []
+    results: list[dict[str, Any]] = []
     for position, incident_id in enumerate(ids, 1):
         print(f"Investigating {incident_id} ({position} of {len(ids)})...", flush=True)
-        _, result = runner.run(incident_id, "single", number)
+        _, result = runner.run(incident_id, mode, number)
         rows.append(score.score(result))
-    text = f"Model: {setting('AI_MODEL')}. Practice incidents only.\n\n{score.table(rows)}"
-    (runner.RUNS / f"practice-table-{number}.md").write_text(text + "\n", encoding="utf-8")
+        results.append(result)
+    text = f"Model: {setting('AI_MODEL')}. Mode: {mode}. Practice incidents only.\n\n{score.table(rows)}"
+    if mode == "team":
+        text += "\n\nSkeptic, per incident:\n" + "\n".join(
+            f"- {r['incident_id']}: first leader {r['first_leader']}; verdicts "
+            f"{', '.join(v['verdict'] for v in r['skeptic']) or 'none'}; final {r['root_cause_category']} / "
+            f"{r['affected_service']}{' (CHANGED)' if r['changed_after_skeptic'] else ''}"
+            f"{'; missing: ' + str(len(r['missing_parts'])) if r['missing_parts'] else ''}" for r in results)
+    (runner.RUNS / f"practice-table-{mode}-{number}.md").write_text(text + "\n", encoding="utf-8")
     return text

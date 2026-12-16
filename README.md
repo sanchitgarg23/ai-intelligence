@@ -1,7 +1,7 @@
 # AI Incident Team
 
 A small shop is broken on purpose, a team of AI agents looks for the cause, a human approves the fix,
-and a scorer checks the answer. **Built so far: Phase 1 (the shop), Phase 2 (the break-it lab) and Phase 3 (one agent alone).**
+and a scorer checks the answer. **Built so far: Phase 1 (the shop), Phase 2 (the break-it lab), Phase 3 (one agent alone) and Phase 4 (the team).**
 
 Needs Docker Desktop (running), Python 3.12+ and Git.
 
@@ -14,6 +14,7 @@ Then open http://localhost:8080. If you ran an older version of this project, us
 - [docs/PHASE1.md](docs/PHASE1.md): the shop and how to test it
 - [docs/PHASE2.md](docs/PHASE2.md): the fault lab
 - [docs/PHASE3.md](docs/PHASE3.md): the single agent and how to test it
+- [docs/PHASE4.md](docs/PHASE4.md): the team of five agents
 
 ## Test Phase 2 yourself
 

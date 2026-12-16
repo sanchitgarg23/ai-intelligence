@@ -6,6 +6,7 @@ the saved answer instead of calling the model.
 import hashlib
 import json
 import os
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -24,6 +25,10 @@ LONGEST_WAIT_SECONDS = 300
 
 class AIError(RuntimeError):
     pass
+
+
+class StopRun(AIError):
+    """Stops the whole investigation (a limit or a safety check), not just one agent."""
 
 
 def setting(name: str, default: str = "") -> str:
@@ -76,14 +81,19 @@ class RequestLimit:
                  sleep: Callable[[float], None] = time.sleep) -> None:
         self.path, self.per_minute, self.per_day = path, per_minute, per_day
         self.clock, self.sleep = clock, sleep
+        self.lock = threading.Lock()  # several agents may ask at the same time
 
     def wait_for_slot(self) -> None:
+        with self.lock:
+            self._wait()
+
+    def _wait(self) -> None:
         while True:
             now = self.clock()
             sent = json.loads(self.path.read_text()) if self.path.exists() else []
             sent = [t for t in sent if now - t < 86400]
             if len(sent) >= self.per_day:
-                raise AIError(f"Daily limit of {self.per_day} requests reached. Run the same command later; "
+                raise StopRun(f"Daily limit of {self.per_day} requests reached. Run the same command later; "
                               "finished calls are saved and will not be repeated.")
             recent = [t for t in sent if now - t < 60]
             if len(recent) < self.per_minute:

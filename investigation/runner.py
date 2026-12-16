@@ -27,7 +27,10 @@ def run(incident_id: str, mode: str = "single", number: int = 1) -> tuple[str, d
         print("Recording a snapshot of the running shop first...", flush=True)
         snapshot.capture(incident_id)
     identifier = run_id(incident_id, mode, number)
-    result = investigate(snapshot.load(incident_id), client, Budget.from_env(), RUNS / identifier, number)
+    method = investigate
+    if mode == "team":
+        from investigation.team import investigate_team as method  # needs langgraph (in .venv)
+    result = method(snapshot.load(incident_id), client, Budget.from_env(), RUNS / identifier, number)
     return identifier, result
 
 
@@ -58,4 +61,24 @@ def usage_summary() -> str:
         when = datetime.fromtimestamp(reset).strftime("%H:%M") if reset else "unknown"
         text += (f"\nPlan limit window: {latest.get('rateLimitType')}, status {latest.get('status')}, "
                  f"resets at {when}, using extra usage: {latest.get('isUsingOverage')}")
+    return text
+
+
+def compare(incident_id: str) -> str:
+    """The newest single and team answers side by side. It never shows the true answer."""
+    found = {}
+    for mode in ("single", "team"):
+        files = sorted(RUNS.glob(f"{Path(incident_id).name}-{mode}-*/answer.json"), key=lambda f: f.stat().st_mtime)
+        if not files:
+            raise ValueError(f"no {mode} answer yet. Run: python run.py investigate {incident_id} --mode {mode}")
+        found[mode] = json.loads(files[-1].read_text(encoding="utf-8"))
+    rows = [("", "single agent", "team")]
+    for title, key in (("run", "run_number"), ("cause", "root_cause_category"), ("service", "affected_service"),
+                       ("action", "proposed_action"), ("target", "action_target"), ("confidence", "confidence"),
+                       ("tool calls", "tool_calls"), ("AI calls", "ai_calls"), ("status", "status")):
+        rows.append((title, str(found["single"].get(key, "-")), str(found["team"].get(key, "-"))))
+    rows.append(("tokens", *(str(found[m]["prompt_tokens"] + found[m]["completion_tokens"]) for m in found)))
+    text = "\n".join(f"{a:<11} {b:<32} {c}" for a, b, c in rows)
+    for mode, value in found.items():
+        text += f"\n\n{mode} explanation:\n{value['explanation']}"
     return text

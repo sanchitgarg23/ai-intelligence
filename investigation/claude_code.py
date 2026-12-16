@@ -14,7 +14,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from investigation.ai import AIClient, AIError, setting
+from investigation.ai import AIClient, AIError, StopRun, setting
 
 # The only tool allowed: the one claude uses to hand back the JSON that --json-schema asks for.
 ONLY_TOOL = "StructuredOutput"
@@ -25,7 +25,7 @@ KEEP = ("HOME", "USER", "LOGNAME", "PATH", "SHELL", "LANG", "LC_ALL", "TMPDIR", 
 TIMEOUT_SECONDS = 300
 
 
-class UsageLimitReached(AIError):
+class UsageLimitReached(StopRun):
     pass
 
 
@@ -81,7 +81,7 @@ def check_locked_down(events: list[dict[str, Any]], own_actions: tuple[str, ...]
     """Fail closed: stop unless claude reports exactly the sealed setup we asked for."""
     start = next((e for e in events if e.get("type") == "system" and e.get("subtype") == "init"), None)
     if start is None:
-        raise AIError("Stopping: claude did not report its setup, so the lock-down cannot be checked")
+        raise StopRun("Stopping: claude did not report its setup, so the lock-down cannot be checked")
     problems = []
     if extra := [t for t in start.get("tools", []) if t != ONLY_TOOL]:
         problems.append(f"it has tools: {', '.join(extra)}")
@@ -98,7 +98,7 @@ def check_locked_down(events: list[dict[str, Any]], own_actions: tuple[str, ...]
     if bad := [name for name in used if name != ONLY_TOOL and name not in own_actions]:
         problems.append(f"it tried to use: {', '.join(bad)}")
     if problems:
-        raise AIError("Stopping: the model is not sealed off; " + "; ".join(problems))
+        raise StopRun("Stopping: the model is not sealed off; " + "; ".join(problems))
     return start
 
 
@@ -110,7 +110,7 @@ def read_reply(events: list[dict[str, Any]], model: str,
     limit = next((e.get("rate_limit_info") for e in reversed(events) if e.get("type") == "rate_limit_event"), None)
     text = str(result.get("result", ""))
     if result.get("is_error") and ("Not logged in" in text or "/login" in text):
-        raise AIError("claude is not signed in. Run: python run.py claude-login")
+        raise StopRun("claude is not signed in. Run: python run.py claude-login")
     rejected = bool(limit) and limit.get("status") == "rejected"
     if rejected or (result.get("is_error") and (result.get("api_error_status") == 429 or "limit" in text.lower())):
         reset = (limit or {}).get("resetsAt")
@@ -121,7 +121,7 @@ def read_reply(events: list[dict[str, Any]], model: str,
         raise AIError(f"claude returned no answer: {text[:300] or result.get('subtype')}")
     models = sorted(result.get("modelUsage", {}))
     if any(not name.startswith(model) for name in models):
-        raise AIError(f"Stopping: another model was used ({', '.join(models)}), not {model}")
+        raise StopRun(f"Stopping: another model was used ({', '.join(models)}), not {model}")
     used = result.get("usage", {})
     usage = {"prompt_tokens": sum(used.get(k) or 0 for k in
                                   ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")),
@@ -142,8 +142,11 @@ def schema_for(tools: list[dict[str, Any]], forced: str | None) -> dict[str, Any
         properties["answer"] = functions["submit_answer"]["parameters"]
     if names != ["submit_answer"]:
         properties["arguments"] = {"type": "object", "description": "arguments of the chosen tool"}
-    return {"type": "object", "properties": properties,
-            "required": ["action", "answer"] if names == ["submit_answer"] else ["action"]}
+    required = ["action", "answer"] if names == ["submit_answer"] else ["action"]
+    if forced and forced != "submit_answer":  # one possible reply: say exactly what shape it must have
+        properties["arguments"] = functions[forced]["parameters"]
+        required.append("arguments")
+    return {"type": "object", "properties": properties, "required": required}
 
 
 def render(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> tuple[str, str]:
@@ -151,8 +154,9 @@ def render(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> tuple
     system = messages[0]["content"] + (
         "\n\nYou have exactly one function: StructuredOutput. The actions below are NOT functions you can "
         "call. To use one, call StructuredOutput once, with the action's name in `action` and its "
-        "`arguments`; the program runs it and shows you the result next time. Ask for one action per reply. "
-        "To finish, use action \"submit_answer\" and fill in `answer`.")
+        "`arguments`; the program runs it and shows you the result next time. Ask for one action per reply.")
+    if any(t["function"]["name"] == "submit_answer" for t in tools):
+        system += " To finish, use action \"submit_answer\" and fill in `answer`."
     listed = "\n".join(f"- {f['name']}: {f['description']} Arguments: {json.dumps(f['parameters']['properties'])}"
                        for f in (t["function"] for t in tools) if f["name"] != "submit_answer")
     if listed:
