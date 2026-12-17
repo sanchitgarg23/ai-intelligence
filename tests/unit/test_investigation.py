@@ -132,12 +132,12 @@ def test_log_text_stays_inside_its_data_box(snap: Snapshot, tmp_path: Path) -> N
     assert result.count("</data>") == 1 and result.endswith("</data>")
 
 
-def test_missing_evidence_is_rejected_with_exactly_one_retry(snap: Snapshot, tmp_path: Path) -> None:
+def test_missing_evidence_is_rejected_with_exactly_two_retries(snap: Snapshot, tmp_path: Path) -> None:
     wrong = good_answer(evidence_ids=["E99"])
     fake = FakeAI([call("search_logs", {}, 1), call("submit_answer", wrong, 2),
                    call("submit_answer", good_answer(), 3)])
     assert investigate(snap, fake.client(tmp_path / "a"), BUDGET, tmp_path / "r1")["status"] == "answered"
-    fake = FakeAI([call("submit_answer", wrong, 1), call("submit_answer", wrong, 2)])
+    fake = FakeAI([call("submit_answer", wrong, 1), call("submit_answer", wrong, 2), call("submit_answer", wrong, 3)])
     result = investigate(snap, fake.client(tmp_path / "b"), BUDGET, tmp_path / "r2")
     assert result["status"] == "invalid_answer" and result["root_cause_category"] == "unknown"
 

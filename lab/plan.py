@@ -6,7 +6,7 @@ from lab.faults import FAULTS
 from lab.patches import HARMLESS
 
 VERSIONS = ("A", "B", "C")  # plain, with a false clue, with noise
-GROUP_SEEDS = {"practice": 1000, "test": 9000}
+GROUP_SEEDS = {"practice": 1000, "test": 9000, "test2": 17000}  # test2: the second, fresh test set
 
 WARNINGS = (
     "TLS certificate expires in 23 days",

@@ -4,6 +4,7 @@ Nothing here reads an answer until all investigations are done (the live path, w
 Run it again after any stop: finished work is kept.
 """
 import json
+import os
 import random
 import secrets
 import subprocess
@@ -25,14 +26,15 @@ from recovery.watch import watch
 from recovery.world import Shop
 from tools import stack
 
-GROUP = "test"
-TAG = "eval-v1"
-FROZEN = stack.ROOT / "evaluation" / "frozen.json"
+# Round v1 is finished and kept as it was. Round v2 tests the fixes on 30 new incidents.
+ROUND = os.environ.get("EVAL_ROUND", "v2")
+GROUP, TAG, SUFFIX, ALARM_SEED = {"v1": ("test", "eval-v1", "", 7000), "v2": ("test2", "eval-v2", "-v2", 8000)}[ROUND]
+FROZEN = stack.ROOT / "evaluation" / f"frozen{SUFFIX}.json"
 # What must be exactly as it was at the tag before any result counts.
 FROZEN_PATHS = ("investigation", "evaluation", "recovery", "lab/faults.py", "lab/plan.py", "lab/incident.py",
                 "EVALUATION.md")
-EVAL = runner.RUNS / "eval"
-INDEX = snapshot.SNAPSHOTS / "eval.json"
+EVAL = runner.RUNS / f"eval{SUFFIX}"
+INDEX = snapshot.SNAPSHOTS / f"eval{SUFFIX}.json"
 AI_METHODS = ("single", "team", "team-noskeptic")
 METHODS = ("latest-release", *AI_METHODS)
 ALARMS = (  # what a mistaken alert claims; the shop is in fact healthy
@@ -80,8 +82,8 @@ def _remember(key: str, folder: Path) -> None:
 
 
 def healthy_snapshot(number: int, symptom: str) -> Path:
-    rng = random.Random(7000 + number)
-    incident.start_clean_with(rng.uniform(4.5, 5.5), 7000 + number)
+    rng = random.Random(ALARM_SEED + number)
+    incident.start_clean_with(rng.uniform(4.5, 5.5), ALARM_SEED + number)
     time.sleep(rng.randint(90, 130))
     now = datetime.now(timezone.utc).timestamp()
     record = {"id": f"inc-{secrets.token_hex(4)}", "started_at": snapshot.iso(now - 30),

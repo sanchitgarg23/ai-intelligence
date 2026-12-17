@@ -48,7 +48,8 @@ def as_data(evidence_id: str, text: str) -> str:
 
 def first_messages(snapshot: Snapshot, feedback: str = "") -> list[dict[str, Any]]:
     incident = snapshot.incident
-    system = INSTRUCTIONS + "\n".join(f"- {name}: {text}" for name, text in answers.CATEGORIES.items())
+    system = (INSTRUCTIONS + "\n".join(f"- {name}: {text}" for name, text in answers.CATEGORIES.items())
+              + "\n\n" + answers.GUIDANCE)
     user = (f"Alert {incident['id']}. Symptoms: {'; '.join(incident['symptoms'])}.\n"
             f"The trouble started about {incident['started_at']} (UTC). Find the cause.")
     if feedback:
@@ -138,7 +139,7 @@ def investigate(snapshot: Snapshot, client: AIClient, budget: Budget, folder: Pa
                     text = "accepted"
                 else:
                     rejections += 1
-                    if rejections > 1:  # one retry only
+                    if rejections > 2:  # two retries
                         return finish({"root_cause_category": "unknown", "affected_service": "none",
                                        "explanation": "rejected twice: " + "; ".join(problems), "confidence": 0,
                                        "evidence_ids": [], "ruled_out": [], "proposed_action": "none",

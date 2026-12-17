@@ -115,3 +115,13 @@ def test_the_whole_team_stays_inside_one_budget(snap, tmp_path: Path, budget: Bu
 def test_the_time_limit_is_enforced(snap, tmp_path: Path) -> None:
     result = run(snap, tmp_path, FakeTeam(), time_limit=0)
     assert result["status"] == "no_answer" and result["ai_calls"] == 0 and "time limit" in result["explanation"]
+
+
+def test_the_skeptic_gets_its_own_ids_in_the_correction_and_retries() -> None:
+    """The rejection text the Skeptic receives lists the checks it really ran; a corrected verdict is accepted."""
+    from investigation.team import check_verdict
+    known = {"L1", "S1", "S2"}
+    first = {"verdict": "supported", "evidence_ids": ["leader", "L1"]}
+    problems = check_verdict(first, known)
+    assert problems and "S1, S2" in problems[0]
+    assert check_verdict({"verdict": "supported", "evidence_ids": ["L1", "S1"]}, known) == []

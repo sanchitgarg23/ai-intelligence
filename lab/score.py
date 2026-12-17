@@ -17,6 +17,9 @@ ACCEPTED = {
     "F10": ({"bad_data"}, {"inventory"}),
 }
 
+# The evaluation's second score accepts one extra service for these faults; its strict score accepts none.
+ALSO_ACCEPTED = {"F06": "shop", "F08": "postgres"}
+
 
 def score(result: dict[str, Any]) -> dict[str, Any]:
     truth = reveal(result["incident_id"])

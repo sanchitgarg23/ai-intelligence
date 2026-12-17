@@ -18,6 +18,9 @@ CATEGORIES = {
     "no_fault": "the system is healthy",
     "unknown": "the evidence is not enough to decide",
 }
+GUIDANCE = """If success rate and latency are within their limits now and no error pattern stands out, answer
+no_fault with proposed_action none.
+"""
 SERVICES = ("shop", "inventory", "payments", "provider-primary", "provider-backup", "redis", "postgres", "none")
 ACTIONS = ("rollback_release", "restart_service", "enable_rate_limit", "end_db_session",
            "switch_payment_provider", "quarantine_record", "none")

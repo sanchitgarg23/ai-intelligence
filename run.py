@@ -2,6 +2,7 @@
 """The one command line for the project: python run.py <command>"""
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -161,12 +162,14 @@ def cmd_check_recovery(args: argparse.Namespace) -> None:
 
 
 def cmd_eval(args: argparse.Namespace) -> None:
+    os.environ["EVAL_ROUND"] = args.round
     use_venv()
     from evaluation import run as evaluation
     evaluation.evaluate()
 
 
-def cmd_report(_: argparse.Namespace) -> None:
+def cmd_report(args: argparse.Namespace) -> None:
+    os.environ["EVAL_ROUND"] = args.round
     use_venv()
     from evaluation import report
     print(report.build().split("## Every incident")[0])
@@ -290,8 +293,11 @@ def build_parser() -> argparse.ArgumentParser:
     recheck.set_defaults(run=cmd_check_recovery)
     final = commands.add_parser("eval", help="the final evaluation on the 30 test incidents (many hours)")
     final.add_argument("--resume", action="store_true", help="continue after a stop (finished work is always kept)")
+    final.add_argument("--round", choices=("v1", "v2"), default="v2", help="v1 is finished; v2 uses new incidents")
     final.set_defaults(run=cmd_eval)
-    commands.add_parser("report", help="rebuild the report from saved runs").set_defaults(run=cmd_report)
+    rebuild = commands.add_parser("report", help="rebuild the report from saved runs")
+    rebuild.add_argument("--round", choices=("v1", "v2"), default="v2")
+    rebuild.set_defaults(run=cmd_report)
     commands.add_parser("claude-login", help="sign claude in with your plan").set_defaults(run=cmd_claude_login)
     commands.add_parser("test-cheating", help="prove the model cannot read the answers").set_defaults(run=cmd_test_cheating)
     commands.add_parser("usage", help="tokens used by saved AI answers").set_defaults(run=cmd_usage)

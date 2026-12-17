@@ -11,7 +11,7 @@ from lab.plan import VERSIONS, group
 from lab.score import ACCEPTED
 from tools import stack
 
-OUT = stack.ROOT / "lab" / "results"
+OUT = stack.ROOT / "lab" / "results" / ("v2" if run.ROUND == "v2" else "")
 NAMES = {"latest-release": "Blame the latest release (no AI)", "single": "Single agent", "team": "Team of five",
          "team-noskeptic": "Team without the Skeptic"}
 
@@ -85,9 +85,10 @@ def render(rows: list[dict[str, Any]], live: list[dict[str, Any]], notes: dict[s
         return [r for r in rows if r["method"] == method and not r["healthy"] and keep(r)]
 
     out = ["# Evaluation report\n", headline(rows)]
-    out += _table("Results", ["Method", "Correct cause (95% Wilson)", "Correct action", "Wrong accusation",
-                              "Unknown"],
-                  [[NAMES[m], _with_interval(pick(m)), _count(pick(m), "action_right"),
+    out += _table("Results", ["Method", "Correct cause (95% Wilson)", "Second score", "Correct action",
+                              "Wrong accusation", "Unknown"],
+                  [[NAMES[m], _with_interval(pick(m)), _count(pick(m), "cause_right_second"),
+                    _count(pick(m), "action_right"),
                     _count(pick(m), "wrong_accusation"), _count(pick(m), "unknown")] for m in run.METHODS])
     faults = sorted({r["fault"] for r in rows if r["fault"]})
     out += _table("Correct cause by fault type", ["Fault", "Truth", *(NAMES[m] for m in run.METHODS)],
@@ -122,7 +123,7 @@ def render(rows: list[dict[str, Any]], live: list[dict[str, Any]], notes: dict[s
         note = notes.get(f"{r['method']}/{r['incident']}")
         if note:
             out.append(f"- **{r['method']} on {r['incident']}** (truth: {r['truth']}; said: {r['said']}). {note} "
-                       f"Trace: `runs/eval/{r['method']}/{r['incident']}/trace.md`")
+                       f"Trace: `runs/eval{run.SUFFIX}/{r['method']}/{r['incident']}/trace.md`")
     explained = sum(f"{r['method']}/{r['incident']}" in notes for r in wrong)
     out.append(f"\n{len(wrong)} wrong answers by the single agent and the team; {explained} explained above.")
     return "\n".join(out) + "\n"

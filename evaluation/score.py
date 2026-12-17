@@ -2,6 +2,8 @@
 import math
 from typing import Any
 
+from lab.score import ALSO_ACCEPTED
+
 CONFIDENT = 70
 
 
@@ -29,16 +31,19 @@ def score(answer: dict[str, Any], truth: dict[str, Any] | None, releases: list[d
     """`truth` is None for a false alarm: the right answer is then no fault and no action."""
     category, service = answer.get("root_cause_category"), answer.get("affected_service")
     if truth is None:
-        right = category == "no_fault" and service == "none" and answer.get("proposed_action") == "none"
+        right = second = category == "no_fault" and service == "none" and answer.get("proposed_action") == "none"
         acted = answer.get("proposed_action") == "none"
     else:
+        services = {truth["affected_service"], ALSO_ACCEPTED.get(truth["fault"], truth["affected_service"])}
         if method == "latest-release":  # it names no category: count it if a release really was the cause
             right = bool(truth["bad_release"]) and service == truth["affected_service"]
+            second = bool(truth["bad_release"]) and service in services
         else:
             right = category == truth["category"] and service == truth["affected_service"]
+            second = category == truth["category"] and service in services
         acted = action_right(answer, truth["correct_fix"], releases)
     unknown = category == "unknown"
-    return {"cause_right": right, "action_right": acted, "unknown": unknown,
+    return {"cause_right": right, "cause_right_second": second, "action_right": acted, "unknown": unknown,
             "wrong_accusation": not right and not unknown and category != "no_fault"
             and answer.get("confidence", 0) >= CONFIDENT}
 

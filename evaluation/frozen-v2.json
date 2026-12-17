@@ -1,0 +1,7 @@
+{
+  "provider": "claude_code",
+  "model": "claude-haiku-5-5",
+  "tool_calls": "40",
+  "tokens": "500000",
+  "team_time_limit": "1500"
+}
