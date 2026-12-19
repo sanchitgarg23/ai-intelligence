@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="360" viewBox="0 0 960 360" role="img" aria-label="Placeholder for the demo GIF">
+  <rect width="960" height="360" fill="#fbfaf7" stroke="#d9d6cf" stroke-width="2"/>
+  <text x="480" y="150" font-family="system-ui, sans-serif" font-size="30" text-anchor="middle" fill="#1b1f24">Demo GIF goes here (docs/demo.gif)</text>
+  <text x="480" y="195" font-family="system-ui, sans-serif" font-size="20" text-anchor="middle" fill="#555d66">Replay: the Skeptic rejects the team's first leader and the answer changes.</text>
+  <text x="480" y="235" font-family="system-ui, sans-serif" font-size="18" text-anchor="middle" fill="#555d66">How to record it: docs/PHASE7.md</text>
+</svg>

@@ -47,30 +47,91 @@ Full tables, every incident and the explained failures: [lab/results/REPORT.md](
 
 <!-- results:end -->
 
-A small shop is broken on purpose, a team of AI agents looks for the cause, a human approves the fix,
-and a scorer checks the answer. **Built so far: Phase 1 (the shop), Phase 2 (the break-it lab), Phase 3 (one agent alone), Phase 4 (the team), Phase 5 (approve and recover) and Phase 6 (evaluation).**
+## What it does
 
-Needs Docker Desktop (running), Python 3.12+ and Git.
+A small online shop runs on your laptop and is broken on purpose, one of 10 hidden fault types at a time. A team of five AI agents (a Commander, Logs, Metrics and Code investigators, and a Skeptic that tries to disprove the leading cause) reads the logs, metrics and code history and names the cause with evidence. A person approves one fix from a fixed list, rules decide whether the shop recovered, and a scorer compares the answer with the hidden truth. **The faults are created in a small test shop on a laptop, never in production.**
+
+## Demo
+
+![Demo placeholder: the Skeptic rejects the team's first leader and the answer changes](docs/demo-placeholder.svg)
+
+The GIF is a placeholder until you record one (see [docs/PHASE7.md](docs/PHASE7.md)). You can watch the same thing yourself: build the site below and open **Replay**.
+
+## How it fits together
+
+```mermaid
+flowchart LR
+  subgraph shop["Small test shop (Docker Compose, on a laptop)"]
+    L[load generator] --> S[shop]
+    S --> I[inventory]
+    S --> P[payments] --> PP[provider-primary]
+    P -.spare.-> PB[provider-backup]
+    S --> DB[(postgres)]
+    S --> R[(redis)]
+    M[monitor and Prometheus] -.watch.-> S
+  end
+  F[fault lab: breaks it on purpose] --> shop
+  shop --> SN[snapshot: logs, metrics, releases, code]
+  SN --> T[Commander, Logs, Metrics, Code, Skeptic]
+  T --> A[answer with evidence ids]
+  A --> G[gate: fixed actions, one human approval, audit log]
+  G --> shop
+  A --> SC[scorer: opens the hidden answer last]
+  SC --> RES[lab/results] --> D[dashboard: Live, Replay, Results]
+```
+
+## Run it
+
+**Look first** (Python 3.12+ only; no Docker, no key, works offline):
+
+```bash
+python run.py build-site
+```
+
+Then open `site/index.html` in a browser. **Replay** plays a saved real investigation and is labelled as a recording. **Results** reads the saved reports in `lab/results/`. The build refuses to produce a site that contains a key, an answer file or any way to run an action.
+
+**The full lab** (needs Docker Desktop running, Git, and a Claude Code login for the AI; no API key is used):
 
 ```bash
 python run.py up
+python run.py claude-login
+python run.py break --random
+python run.py dashboard <incident id printed by the previous command>
 ```
 
-Then open http://localhost:8080. If you ran an older version of this project, use `python run.py reset` instead.
+`dashboard` opens the **Live incident** view: shop health, the agents' findings as they arrive, the Skeptic's challenge, the approval buttons and the recovery graph. Starting the investigation uses your Claude plan, and nothing runs on the shop until you click Approve. Only practice incidents can be opened this way; the 30 test incidents stay closed. To check your own copy:
 
-- [docs/PHASE1.md](docs/PHASE1.md): the shop and how to test it
-- [docs/PHASE2.md](docs/PHASE2.md): the fault lab
-- [docs/PHASE3.md](docs/PHASE3.md): the single agent and how to test it
-- [docs/PHASE4.md](docs/PHASE4.md): the team of five agents
-- [docs/PHASE5.md](docs/PHASE5.md): approval, actions and recovery
-- [EVALUATION.md](EVALUATION.md): scoring rules; `python run.py eval --resume`, then `python run.py report`
+```bash
+python run.py test
+python run.py scan-secrets
+```
 
-## Test Phase 2 yourself
+`python run.py readme` and `python run.py interview` rewrite the generated numbers from `lab/results/`; never edit them by hand.
 
-1. `python run.py check-faults` (30 to 45 minutes). All tests pass. Run it a second time.
-2. `python run.py break --random`. Wait for the incident id, then find the cause yourself from the status
-   page, `python run.py logs` and the releases (`git -C shop-repo log -p`).
-3. Write your guess down, then `python run.py reveal <incident id>`.
-4. Do this for three incidents.
-5. `git -C shop-repo log --oneline` after a few of them: no commit message gives an answer away.
-6. `python run.py reset` to return to a healthy shop.
+## Main design decisions
+
+- **The model is sealed.** Each call is a fresh `claude -p` in an empty folder with no tools, no MCP, no memory or hooks, and no API key, and it is refused if that cannot be verified. See question 3 and 12 in [INTERVIEW.md](INTERVIEW.md).
+- **Agents can only read.** They use a few read-only tools on a recorded snapshot. Every claim cites an evidence id that links to the raw result.
+- **Actions go through a gate.** The AI never writes a command: code builds a proposal from a fixed list, one person approves that exact action once, and every step goes into a hash-chained audit log. Recovery is decided by rules, not by AI.
+- **The test is frozen before it runs.** The code is tagged in git before the test incidents are investigated, the runner refuses to continue if it changed, and the scorer opens the hidden answers only after every investigation is finished ([EVALUATION.md](EVALUATION.md)).
+- **Numbers are never typed.** The headline above, the dashboard and INTERVIEW.md are written from the saved score files, and tests fail if they drift.
+- **A strict score is the main number**, with a second score reported next to it, because the answer key has a known limit (shown above).
+
+## Limits
+
+- One small synthetic shop and 10 fault types that I wrote; the results do not say how this would do in production.
+- 30 incidents per round, one run per incident, one model. The intervals above show how much that can tell you.
+- The answer key accepts one service per incident, which understates the AI answers for database contention.
+- The team costs several times the tokens of one agent and did not score higher.
+- Built and tested on macOS. The continuous-integration workflow in `.github/workflows/` has not been run on GitHub yet.
+- The static site shows saved recordings of test incidents; the live view only runs locally.
+
+## What I would do next
+
+Repeat each incident several times to measure run-to-run variation, add many more incidents and fault types, try other models, make the key accept a set of services, test a cheaper team, and replay real incident data. The longer version is in [INTERVIEW.md](INTERVIEW.md).
+
+## More
+
+- [INTERVIEW.md](INTERVIEW.md): 15 hard questions about this project, with answers from the code and results
+- [EVALUATION.md](EVALUATION.md): the scoring rules, written before any test result was seen
+- [docs/PHASE1.md](docs/PHASE1.md) the shop · [docs/PHASE2.md](docs/PHASE2.md) the fault lab · [docs/PHASE3.md](docs/PHASE3.md) the single agent · [docs/PHASE4.md](docs/PHASE4.md) the team · [docs/PHASE5.md](docs/PHASE5.md) approve and recover · [docs/PHASE7.md](docs/PHASE7.md) the dashboard and how to test it

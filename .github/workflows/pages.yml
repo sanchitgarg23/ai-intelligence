@@ -1,0 +1,25 @@
+name: publish-site
+# Manual only: nothing is published until you press "Run workflow" (and turned on GitHub Pages in the settings).
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - name: Build the static site (Replay and Results only; the build refuses an unsafe site)
+        run: python run.py build-site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - uses: actions/deploy-pages@v4

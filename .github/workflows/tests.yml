@@ -1,0 +1,35 @@
+name: tests
+# Needs no API key, no Claude login and no Docker: the AI is replaced by pretend answers in the tests.
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the secret scan reads the whole history
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements-dev.txt
+            platform/requirements.txt
+      - run: pip install -r requirements-dev.txt
+      - name: Unit tests
+        run: python -m pytest tests/unit -q
+      - name: Small end-to-end check with pretend AI answers
+        run: python -m pytest tests/unit/test_smoke.py -q
+      - name: Build the static site and check it is safe to publish
+        run: python run.py build-site
+      - name: Check README and INTERVIEW.md match the saved results
+        run: |
+          python run.py readme
+          python run.py interview
+          git diff --exit-code README.md INTERVIEW.md
+      - name: Search the whole git history for secrets
+        run: python run.py scan-secrets

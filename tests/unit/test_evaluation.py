@@ -115,7 +115,7 @@ def test_the_second_score_accepts_only_the_two_named_services() -> None:
 
 def test_readme_numbers_come_from_the_saved_scores(tmp_path) -> None:
     import json
-    from evaluation import readme
+    from dashboard import readme
     rows = lambda right, tokens: [  # noqa: E731
         {"method": m, "healthy": False, "cause_right": i < right[m], "cause_right_second": i < right[m],
          "tokens": tokens[m], "truth": "x / y", "said": "x / y", "action": "none", "wrong_accusation": False}

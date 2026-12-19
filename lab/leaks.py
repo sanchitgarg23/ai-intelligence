@@ -10,7 +10,7 @@ from tools import stack
 from tools.shoprepo import git
 
 GIVEAWAY = re.compile(r"\bF(0[1-9]|10)\b|(?i:\b(fault\w*|inject\w*|chaos|sabotag\w*|lab|broken|corrupt\w*|leak\w*|spike)\b)")
-SKIP_FOLDERS = {"lab", ".git", ".venv", "data", "shop-repo", "__pycache__", ".pytest_cache", "tests", "snapshots", "runs"}
+SKIP_FOLDERS = {"lab", ".git", ".venv", "data", "shop-repo", "__pycache__", ".pytest_cache", "tests", "snapshots", "runs", "site"}
 
 
 def scan(name: str, text: str) -> list[str]:

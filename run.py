@@ -176,9 +176,59 @@ def cmd_report(args: argparse.Namespace) -> None:
 
 
 def cmd_readme(args: argparse.Namespace) -> None:
-    from evaluation import readme
+    from dashboard import readme
     readme.write()
     print("README.md results paragraph rebuilt from lab/results/.")
+
+
+def cmd_dashboard(args: argparse.Namespace) -> None:
+    import webbrowser
+    use_venv()
+    if args.incident_id:
+        answer_file = incident.ANSWERS / f"{args.incident_id}.json"
+        if answer_file.exists() and json.loads(answer_file.read_text())["group"] != "practice":
+            sys.exit("That is a test incident. It stays closed until the final evaluation.")
+    from dashboard import server
+    from dashboard.live import Live
+    live = Live(args.incident_id, args.mode)
+    httpd, _ = server.make_server(live, args.port)
+    address = f"http://127.0.0.1:{httpd.server_port}/"
+    print(f"Dashboard: {address}\nReplay and Results work without Docker. Nothing runs on the shop until you click "
+          "Approve. Press Ctrl+C to close it.")
+    if args.incident_id:
+        live.start()
+    if not args.no_browser:
+        webbrowser.open(address)
+    httpd.serve_forever()
+
+
+def cmd_record(args: argparse.Namespace) -> None:
+    from dashboard import site
+    print(f"Saved {site.record(args.incident_id, args.round)}")
+
+
+def cmd_build_site(args: argparse.Namespace) -> None:
+    from dashboard import site
+    out = site.build_site(Path(args.out).resolve() if args.out else site.DEFAULT_OUT)
+    problems = site.check_site(out)
+    if problems:
+        sys.exit("The static site is NOT safe to publish:\n  " + "\n  ".join(problems))
+    print(f"Built {out}. Open index.html in a browser (it works offline), or upload the folder to free static hosting.")
+
+
+def cmd_interview(_: argparse.Namespace) -> None:
+    from dashboard import interview
+    interview.write()
+    print("INTERVIEW.md rebuilt from docs/interview.template.md and lab/results/.")
+
+
+def cmd_scan_secrets(_: argparse.Namespace) -> None:
+    from tools import secretscan
+    commits, problems = secretscan.scan(ROOT)
+    print(f"Looked at every line added in {commits} commits (all branches and tags).")
+    if problems:
+        sys.exit("SECRETS FOUND (values are hidden):\n  " + "\n  ".join(problems))
+    print("No secret found: no key pattern, no .env or answer file, and no value from your .env.")
 
 
 def cmd_trace(args: argparse.Namespace) -> None:
@@ -305,6 +355,21 @@ def build_parser() -> argparse.ArgumentParser:
     rebuild.add_argument("--round", choices=("v1", "v2"), default="v2")
     rebuild.set_defaults(run=cmd_report)
     commands.add_parser("readme", help="rewrite the results paragraph of README.md from lab/results/").set_defaults(run=cmd_readme)
+    board = commands.add_parser("dashboard", help="Live, Replay and Results in one page (Live needs the shop)")
+    board.add_argument("incident_id", nargs="?", help="start investigating this practice incident at once")
+    board.add_argument("--mode", choices=("team", "single"), default="team")
+    board.add_argument("--port", type=int, default=int(env_value("DASHBOARD_PORT", "8091")))
+    board.add_argument("--no-browser", action="store_true")
+    board.set_defaults(run=cmd_dashboard)
+    saved = commands.add_parser("record", help="save a finished team investigation as a Replay recording")
+    saved.add_argument("incident_id")
+    saved.add_argument("--round", choices=("round1", "round2"), default="round2")
+    saved.set_defaults(run=cmd_record)
+    static = commands.add_parser("build-site", help="build the static site (Replay and Results) for free hosting")
+    static.add_argument("--out", help="folder to build into (default: site/)")
+    static.set_defaults(run=cmd_build_site)
+    commands.add_parser("interview", help="rewrite INTERVIEW.md from its template and lab/results/").set_defaults(run=cmd_interview)
+    commands.add_parser("scan-secrets", help="search the whole git history for keys and secrets").set_defaults(run=cmd_scan_secrets)
     commands.add_parser("claude-login", help="sign claude in with your plan").set_defaults(run=cmd_claude_login)
     commands.add_parser("test-cheating", help="prove the model cannot read the answers").set_defaults(run=cmd_test_cheating)
     commands.add_parser("usage", help="tokens used by saved AI answers").set_defaults(run=cmd_usage)
