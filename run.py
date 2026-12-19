@@ -175,6 +175,12 @@ def cmd_report(args: argparse.Namespace) -> None:
     print(report.build().split("## Every incident")[0])
 
 
+def cmd_readme(args: argparse.Namespace) -> None:
+    from evaluation import readme
+    readme.write()
+    print("README.md results paragraph rebuilt from lab/results/.")
+
+
 def cmd_trace(args: argparse.Namespace) -> None:
     print(runner.trace_file(args.run_id).read_text(encoding="utf-8"))
 
@@ -298,6 +304,7 @@ def build_parser() -> argparse.ArgumentParser:
     rebuild = commands.add_parser("report", help="rebuild the report from saved runs")
     rebuild.add_argument("--round", choices=("v1", "v2"), default="v2")
     rebuild.set_defaults(run=cmd_report)
+    commands.add_parser("readme", help="rewrite the results paragraph of README.md from lab/results/").set_defaults(run=cmd_readme)
     commands.add_parser("claude-login", help="sign claude in with your plan").set_defaults(run=cmd_claude_login)
     commands.add_parser("test-cheating", help="prove the model cannot read the answers").set_defaults(run=cmd_test_cheating)
     commands.add_parser("usage", help="tokens used by saved AI answers").set_defaults(run=cmd_usage)

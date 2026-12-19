@@ -111,3 +111,19 @@ def test_the_second_score_accepts_only_the_two_named_services() -> None:
     assert not result["cause_right"] and result["cause_right_second"]
     leak = score(said(root_cause_category="code_bug"), TRUTH, RELEASES, "team")
     assert not leak["cause_right"] and not leak["cause_right_second"]
+
+
+def test_readme_numbers_come_from_the_saved_scores(tmp_path) -> None:
+    import json
+    from evaluation import readme
+    rows = lambda right, tokens: [  # noqa: E731
+        {"method": m, "healthy": False, "cause_right": i < right[m], "cause_right_second": i < right[m],
+         "tokens": tokens[m], "truth": "x / y", "said": "x / y", "action": "none", "wrong_accusation": False}
+        for m in readme.NAMES for i in range(30)]
+    right = {"latest-release": 15, "single": 26, "team": 26, "team-noskeptic": 20}
+    tok = {"latest-release": 0, "single": 100, "team": 440, "team-noskeptic": 200}
+    rounds = {"Round 1": rows(right, tok), "Round 2 (final)": rows(right, tok)}
+    text = readme.headline(rounds)
+    assert "26 against 26 of 30" in text and "4.4 times the tokens" in text and "not better" in text
+    rounds["Round 2 (final)"] = rows(right | {"team": 28}, tok)
+    assert "more often than the single agent (28 against 26" in readme.headline(rounds)
