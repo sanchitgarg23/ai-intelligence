@@ -12,6 +12,7 @@ function h(tag, attrs, ...kids) {
   for (const [k, v] of Object.entries(attrs || {})) {
     if (v === false || v == null) continue;
     if (k === "class") el.className = v;
+    else if (k === "style" && typeof v === "object") Object.assign(el.style, v);
     else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
     else el.setAttribute(k, v === true ? "" : v);
   }
@@ -223,7 +224,7 @@ function resultsView(arg) {
     h("thead", {}, h("tr", {}, ["Method", "Strict score", "95% interval", "Second score", "Wrong accusations", "Tokens per incident", "AI seconds (mean / median)"].map((t) => h("th", {}, t)))),
     h("tbody", {}, r.methods.map((m) => h("tr", {}, h("td", {}, m.name),
       h("td", {}, cell(m.method, m.strict + " of " + m.n, (x) => !x.healthy && x.cause_right, m.name + ": correct on the strict score")),
-      h("td", {}, h("div", {class: "bar", title: pct(m.strict_low) + " to " + pct(m.strict_high)}, h("i", {style: "left:" + m.strict_low * 100 + "%;width:" + (m.strict_high - m.strict_low) * 100 + "%"}), h("b", {style: "left:" + m.strict / m.n * 100 + "%"})), h("span", {class: "muted"}, pct(m.strict_low) + " to " + pct(m.strict_high))),
+      h("td", {}, h("div", {class: "bar", title: pct(m.strict_low) + " to " + pct(m.strict_high)}, h("i", {style: {left: m.strict_low * 100 + "%", width: (m.strict_high - m.strict_low) * 100 + "%"}}), h("b", {style: {left: m.strict / m.n * 100 + "%"}})), h("span", {class: "muted"}, pct(m.strict_low) + " to " + pct(m.strict_high))),
       h("td", {}, cell(m.method, m.second + " of " + m.n, (x) => !x.healthy && x.cause_right_second, m.name + ": correct on the second score")),
       h("td", {}, cell(m.method, String(m.wrong_accusation), (x) => !x.healthy && x.wrong_accusation, m.name + ": confident wrong accusations")),
       h("td", {class: "num"}, m.tokens.toLocaleString()), h("td", {class: "num"}, m.ai_seconds_mean + " / " + m.ai_seconds_median)))))),

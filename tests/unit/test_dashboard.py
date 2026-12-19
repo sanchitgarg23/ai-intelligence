@@ -265,3 +265,15 @@ def test_a_clean_history_reports_nothing(tmp_path: Path) -> None:
     init_repo(tmp_path)
     commit(tmp_path, "a.py", "print('hello')\n")
     assert secretscan.scan(tmp_path) == (1, [])
+
+
+def test_pages_never_set_a_style_attribute_from_text():
+    """The page policy blocks style="..." attributes; styles must be set through the style object."""
+    for name in ("app.js", "live.js"):
+        text = (STATIC / name).read_text()
+        assert not re.search(r'style:\s*"', text), name
+
+
+def test_the_live_graph_breaks_lines_at_gaps_and_missing_numbers():
+    text = (STATIC / "live.js").read_text()
+    assert "GAP" in text and "s[idx] == null" in text

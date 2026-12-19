@@ -11,27 +11,47 @@ window.Live = (() => {
   };
   const num = (x, f) => (x == null ? "no data" : f(x));
 
+  const GAP = 30;  // seconds without a sample that break a line (the laptop slept, or the shop was away)
+  const clockText = (t) => new Date(t * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+
   function graph(series) {
-    // success rate (left, 0 to 100%) and p95 (right axis not used: drawn as a second line scaled to 0 to 5 s)
-    const W = 640, H = 220, L = 44, R = 12, T = 12, B = 28;
+    // success rate (0 to 100%) as a solid line, p95 (0 to 5 s, drawn on the same height) as a dashed line
+    const W = 640, H = 240, L = 44, R = 14, T = 14, B = 44;
     const root = svg("svg", {viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img",
-      "aria-label": "Checkout success rate and p95 response time since the dashboard opened"});
-    const t0 = series.length ? series[0][0] : 0, t1 = series.length > 1 ? series[series.length - 1][0] : t0 + 60;
+      "aria-label": "Checkout success rate and p95 response time over the last samples"});
+    const have = series.filter((s) => s[1] != null || s[2] != null);
+    if (have.length < 2) {
+      root.append(svg("text", {x: W / 2, y: H / 2, "font-size": 14, fill: "#555d66", "text-anchor": "middle"},
+        "Waiting for numbers from the shop (it reports success only while checkouts are happening)."));
+      return root;
+    }
+    const t0 = series[0][0], t1 = series[series.length - 1][0];
     const x = (t) => L + (t - t0) / Math.max(1, t1 - t0) * (W - L - R);
     const ys = (v) => T + (1 - Math.min(1, Math.max(0, v))) * (H - T - B);
     const yp = (v) => T + (1 - Math.min(5, Math.max(0, v)) / 5) * (H - T - B);
     for (const [v, label] of [[0, "0%"], [0.5, "50%"], [1, "100%"]])
       root.append(svg("line", {x1: L, x2: W - R, y1: ys(v), y2: ys(v), stroke: "#d9d6cf"}), svg("text", {x: 4, y: ys(v) + 4, "font-size": 11, fill: "#555d66"}, label));
     root.append(svg("line", {x1: L, x2: W - R, y1: ys(0.99), y2: ys(0.99), stroke: "#116329", "stroke-dasharray": "5 4"}),
-      svg("text", {x: W - R - 4, y: ys(0.99) - 4, "font-size": 11, fill: "#116329", "text-anchor": "end"}, "needs above 99%"),
+      svg("text", {x: W - R - 4, y: ys(0.99) - 4, "font-size": 11, fill: "#116329", "text-anchor": "end"}, "success must be above 99%"),
       svg("line", {x1: L, x2: W - R, y1: yp(2), y2: yp(2), stroke: "#8a5a00", "stroke-dasharray": "2 4"}),
-      svg("text", {x: W - R - 4, y: yp(2) - 4, "font-size": 11, fill: "#8a5a00", "text-anchor": "end"}, "p95 limit 2 s (dotted line, scale 0 to 5 s)"));
+      svg("text", {x: W - R - 4, y: yp(2) - 4, "font-size": 11, fill: "#8a5a00", "text-anchor": "end"}, "p95 must be under 2 s (scale 0 to 5 s)"));
+    for (const t of [t0, (t0 + t1) / 2, t1])
+      root.append(svg("text", {x: x(t), y: H - 24, "font-size": 11, fill: "#555d66", "text-anchor": t === t0 ? "start" : t === t1 ? "end" : "middle"}, clockText(t)));
+    // one line per run of samples without a gap, so a sleep or a missing number never draws a false ramp
     const line = (idx, fy, color, dash) => {
-      const pts = series.filter((s) => s[idx] != null).map((s) => `${x(s[0]).toFixed(1)},${fy(s[idx]).toFixed(1)}`);
-      if (pts.length > 1) root.append(svg("polyline", {points: pts.join(" "), fill: "none", stroke: color, "stroke-width": 2.5, "stroke-dasharray": dash || ""}));
+      let run = [], previous = null;
+      const flush = () => { if (run.length > 1) root.append(svg("polyline", {points: run.join(" "), fill: "none", stroke: color, "stroke-width": 2.5, "stroke-dasharray": dash || "", "stroke-linejoin": "round"})); run = []; };
+      for (const s of series) {
+        if (s[idx] == null || (previous != null && s[0] - previous > GAP)) flush();
+        if (s[idx] != null) run.push(`${x(s[0]).toFixed(1)},${fy(s[idx]).toFixed(1)}`);
+        previous = s[0];
+      }
+      flush();
+      const last = [...series].reverse().find((s) => s[idx] != null);
+      if (last) root.append(svg("circle", {cx: x(last[0]), cy: fy(last[idx]), r: 5, fill: color, stroke: "#fff", "stroke-width": 2}));
     };
     line(1, ys, "#1a47c8"); line(2, yp, "#a4151e", "6 3");
-    root.append(svg("text", {x: L, y: H - 8, "font-size": 11, fill: "#555d66"}, "solid blue: success rate · dashed red: p95 seconds · time runs left to right"));
+    root.append(svg("text", {x: L, y: H - 6, "font-size": 11, fill: "#555d66"}, "solid blue: success rate · dashed red: p95 seconds · a break in a line means no numbers at that time"));
     return root;
   }
 
@@ -72,7 +92,7 @@ window.Live = (() => {
           inc.can_start ? h("div", {}, h("p", {class: "muted"}, "Starting the investigation uses your Claude plan (about 10 to 25 minutes for the team). Nothing is run on the shop until you approve an action."),
             h("button", {class: "primary", onclick: () => act("/api/live/start", {})}, "Start the investigation")) : null));
         parts.push(h("h3", {}, "What the agents found, as it arrives"));
-        parts.push(s.events.length ? h("ol", {class: "timeline", style: "max-height:none"}, s.events.map((e) => h("li", {}, h("div", {style: "padding:.45rem .7rem"}, agentTag(e.agent), e.kind === "check" ? [h("span", {class: "mono"}, e.evidence_id + " " + e.tool + " " + JSON.stringify(e.arguments)), " ", link(e.evidence_id)]
+        parts.push(s.events.length ? h("ol", {class: "timeline", style: {maxHeight: "none"}}, s.events.map((e) => h("li", {}, h("div", {style: {padding: ".45rem .7rem"}}, agentTag(e.agent), e.kind === "check" ? [h("span", {class: "mono"}, e.evidence_id + " " + e.tool + " " + JSON.stringify(e.arguments)), " ", link(e.evidence_id)]
           : e.kind === "findings" ? (e.value.findings || []).map((f) => h("div", {class: "finding"}, f.claim, h("div", {}, (f.evidence_ids || []).map(link))))
           : e.kind === "challenge" ? h("div", {class: "finding"}, h("b", {class: e.value.verdict === "rejected" ? "no" : "ok"}, "Skeptic: " + e.value.verdict), " " + (e.value.better_explanation || e.value.started_after_cause || ""))
           : e.kind === "rank" ? h("div", {class: "finding"}, "Ranks: " + (e.value.ranking || []).map((r) => r.category + "/" + r.affected_service).join(", "))
@@ -88,7 +108,7 @@ window.Live = (() => {
         }
         if (s.proposal) {
           const p = s.proposal;
-          parts.push(h("div", {class: "card", style: "border:2px solid var(--link)"}, h("h3", {}, "Proposed action"), h("p", {}, h("code", {}, p.text)),
+          parts.push(h("div", {class: "card", style: {border: "2px solid var(--link)"}}, h("h3", {}, "Proposed action"), h("p", {}, h("code", {}, p.text)),
             p.problem ? h("p", {class: "no"}, "It cannot run: " + p.problem) : h("p", {}, "Risk: " + p.risk, h("br"), "To reverse: " + p.undo),
             inc.phase === "waiting for you" ? h("div", {class: "row"},
               !p.problem ? h("button", {class: "primary", disabled: busy, onclick: () => act("/api/live/approve", {proposal: p.id})}, "Approve and run exactly this") : null,
@@ -105,10 +125,16 @@ window.Live = (() => {
       if (focused) { const w = document.getElementById("why"); if (w) { w.focus(); w.setSelectionRange(w.value.length, w.value.length); } }
     }
 
+    const stamp = h("p", {class: "muted", role: "status"}, "Waiting for the first update...");
+    root.insertBefore(stamp, box);
+    let updated = 0;
     async function poll() {
       if (!alive) return;
-      try { const r = await fetch("/api/live", {cache: "no-store"}); draw(await r.json()); }
-      catch (e) { box.replaceChildren(h("p", {class: "no"}, "The dashboard server is not answering: " + e.message)); }
+      const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 8000);
+      try { const r = await fetch("/api/live", {cache: "no-store", signal: stop.signal}); draw(await r.json()); updated = Date.now(); }
+      catch (e) { stamp.className = "no"; stamp.textContent = "No update since " + new Date(updated || Date.now()).toLocaleTimeString() + ": the dashboard server is not answering (" + e.message + ")."; return; }
+      finally { clearTimeout(timer); }
+      stamp.className = "muted"; stamp.textContent = "Updated " + new Date(updated).toLocaleTimeString() + " · refreshes every 2 seconds";
     }
     poll();
     const timer = setInterval(poll, 2000);
