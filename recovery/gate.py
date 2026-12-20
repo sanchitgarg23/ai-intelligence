@@ -78,8 +78,10 @@ def build(answer: dict[str, Any], incident_id: str, run_id: str, world: World, a
 
 
 class Gate:
-    def __init__(self, world: World, audit: Audit, clock: Callable[[], float] = time.time) -> None:
+    def __init__(self, world: World, audit: Audit, clock: Callable[[], float] = time.time,
+                 app: App | None = None) -> None:
         self.world, self.audit, self.clock = world, audit, clock
+        self.app = app or connectors.active()
         self._approvals: dict[str, tuple[str, float]] = {}  # in memory: a restart voids all approvals
 
     def _refuse(self, proposal: Proposal, who: str, why: str) -> Refused:
@@ -98,7 +100,7 @@ class Gate:
         return approval
 
     def run(self, approval: str, proposal: Proposal, who: str) -> None:
-        """`proposal` must be rebuilt from the shop as it is now."""
+        """`proposal` must be rebuilt from the app as it is now."""
         found = self._approvals.pop(approval, None)  # removed first: one use, even if the action fails
         if found is None:
             raise self._refuse(proposal, who, "there is no unused approval for this")
@@ -108,7 +110,7 @@ class Gate:
         if approved_id != proposal.id or proposal.problem:
             raise self._refuse(proposal, who, "the action or its parameters changed; approve it again")
         if self.world.open_incident() != proposal.incident_id:
-            raise self._refuse(proposal, who, "this incident is not open in the running shop")
+            raise self._refuse(proposal, who, f"this incident is not open in the running {self.app.name}")
         try:
             (self.world.reverse if proposal.reversing else self.world.execute)(proposal.action, proposal.params)
         except Exception as error:

@@ -7,6 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+import connectors
 from recovery import gate as gates
 from recovery import watch as watching
 
@@ -49,7 +50,7 @@ class Desk:
         self.worker.start()
 
     def _current(self, shown: gates.Proposal) -> gates.Proposal:
-        """The same proposal rebuilt from the shop as it is now, so a change is noticed."""
+        """The same proposal rebuilt from the app as it is now, so a change is noticed."""
         if shown.reversing:
             return shown
         return gates.build(self.answer, self.incident_id, self.run_id, self.world)
@@ -86,7 +87,7 @@ class Desk:
         if not report["recovered"]:
             self.message = f"NOT RECOVERED after {report['seconds']}s: {shown.text} did not fix it."
             if not self.looked_again:
-                self._look_again(f"A person approved {shown.text}. It ran, and the shop did NOT recover.", True)
+                self._look_again(f"A person approved {shown.text}. It ran, and {connectors.active().spec.title} did NOT recover.", True)
 
     def reject(self, shown_id: str, reason: str) -> None:
         with self.lock:

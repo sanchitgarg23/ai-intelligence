@@ -12,6 +12,7 @@ import venv
 if sys.version_info < (3, 12):
     sys.exit("Python 3.12 or newer is needed.")
 
+import connectors
 from investigation import claude_code, runner, snapshot
 from investigation.ai import AIError
 from lab import incident
@@ -376,12 +377,26 @@ def build_parser() -> argparse.ArgumentParser:
     test = commands.add_parser("test", help="run automated tests")
     test.add_argument("--live", action="store_true", help="tests that need the running shop")
     test.set_defaults(run=cmd_test)
+    for sub in commands.choices.values():
+        sub.add_argument("--app", default=None, metavar="NAME",
+                         help=f"which app to work on (default: {connectors.default_name()})")
     return parser
+
+
+# Starting, breaking and resetting an app, and the evaluation on its injected faults, are built for the
+# default app only. A second app needs its own lifecycle code; Phase 8 does not connect one.
+DEFAULT_APP_ONLY = ("up", "down", "reset", "status", "deploy", "rollback", "logs", "break", "reveal",
+                    "check-faults", "practice", "check-recovery", "eval", "report", "record")
 
 
 def main() -> None:
     args = build_parser().parse_args()
     try:
+        app = connectors.use(args.app)
+        if args.command in DEFAULT_APP_ONLY and app.name != connectors.default_name():
+            raise ValueError(f"'{args.command}' is only available for the app {connectors.default_name()!r}: "
+                             f"starting, breaking and evaluating {app.name!r} needs its own lifecycle code, "
+                             "which is not built yet.")
         args.run(args)
     except (ValueError, RuntimeError, AIError) as error:
         sys.exit(f"Error: {error}")

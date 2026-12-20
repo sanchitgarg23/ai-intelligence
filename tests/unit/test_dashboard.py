@@ -149,7 +149,7 @@ class FakeLive:
         self.started = 0
 
     def state(self) -> dict[str, Any]:
-        return {"shop": {"reachable": False}, "series": [], "incident": None, "events": [], "evidence": {}}
+        return {"app": {"name": "x", "title": "the x", "start": "", "break": ""}, "health": {"reachable": False}, "series": [], "incident": None, "events": [], "evidence": {}}
 
     def incident_id(self) -> str:
         return "inc-test"

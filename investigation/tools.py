@@ -143,7 +143,7 @@ class Toolbox:
         began = epoch(self.snapshot.incident["started_at"])
         low, high = self._window(start or iso(began - 15), end)
         series = self.reading.metrics(name)
-        # Some numbers exist only for the shop as a whole; naming a service must not hide them.
+        # Some numbers exist only for the app as a whole; naming a service must not hide them.
         if service and service != "all" and set(series) != {"all"}:
             series = {service: series[service]} if service in series else {}
         result: dict[str, Any] = {"metric": name, "incident_started": iso(began)}

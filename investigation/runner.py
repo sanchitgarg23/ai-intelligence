@@ -4,6 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import connectors
 from investigation import snapshot
 from investigation.agent import Budget, investigate
 from investigation.ai import AIClient, Config
@@ -24,7 +25,7 @@ def make_client(config: Config) -> AIClient:
 def run(incident_id: str, mode: str = "single", number: int = 1) -> tuple[str, dict[str, Any]]:
     client = make_client(Config.from_env())
     if not (snapshot.SNAPSHOTS / incident_id / "incident.json").exists():
-        print("Recording a snapshot of the running shop first...", flush=True)
+        print(f"Recording a snapshot of the running {connectors.active().name} first...", flush=True)
         snapshot.capture(incident_id)
     identifier = run_id(incident_id, mode, number)
     method = investigate

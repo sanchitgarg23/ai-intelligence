@@ -1,4 +1,4 @@
-"""The state behind the Live view: shop numbers, the investigation as it is written, and the approval desk."""
+"""The state behind the Live view: the app's numbers, the investigation as it is written, and the approval desk."""
 import json
 import threading
 import time
@@ -35,7 +35,7 @@ class Live:
         self.cache: tuple[float, list[dict[str, Any]], dict[str, Any]] = (0.0, [], {})
         threading.Thread(target=self._sample, daemon=True).start()
 
-    # ---- the shop ----------------------------------------------------------------------------------
+    # ---- the app ----------------------------------------------------------------------------------
     def _sample(self) -> None:
         while True:
             numbers = self.world.numbers()
@@ -45,7 +45,7 @@ class Live:
     def incident_id(self) -> str | None:
         try:
             return self.wanted or self.world.open_incident()
-        except (OSError, ValueError):  # the shop is not running
+        except (OSError, ValueError):  # the app is not running
             return None
 
     # ---- starting ----------------------------------------------------------------------------------
@@ -74,7 +74,7 @@ class Live:
             self.desk = Desk(incident_id, *found, self.world, Gate(self.world, Audit(app.AUDIT)),
                              lambda note, after: app.run_investigation(incident_id, self.mode, note, after))
             self.phase = ""
-        except Exception as error:  # shown on the page; nothing is run on the shop
+        except Exception as error:  # shown on the page; nothing is run on the app
             self.phase, self.message = "stopped", str(error)[:500]
 
     # ---- reading -----------------------------------------------------------------------------------
@@ -93,10 +93,13 @@ class Live:
 
     def state(self) -> dict[str, Any]:
         numbers = self.world.numbers()
-        shop = {"reachable": bool(numbers), "success": numbers.get("success"), "p95": numbers.get("p95"),
-                "traffic": numbers.get("traffic")}
+        health = {"reachable": bool(numbers), "success": numbers.get("success"), "p95": numbers.get("p95"),
+                  "traffic": numbers.get("traffic")}
+        spec = connectors.active().spec
+        about = {"name": spec.name, "title": spec.title, "start": spec.hints.get("start", ""),
+                 "break": spec.hints.get("break", "")}
         incident_id = self.incident_id()
-        out: dict[str, Any] = {"shop": shop, "series": list(self.series), "incident": None, "events": [],
+        out: dict[str, Any] = {"app": about, "health": health, "series": list(self.series), "incident": None, "events": [],
                                "evidence": {}, "answer": None, "proposal": None, "reverse": None, "progress": {}}
         if not incident_id:
             return out

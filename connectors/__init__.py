@@ -6,7 +6,7 @@ from connectors.base import PARTS, TOOL_PART, ActionSpec, Connector, NotAvailabl
 from connectors.spec import AppSpec, default_name, load_spec
 
 __all__ = ["PARTS", "TOOL_PART", "ActionSpec", "App", "AppSpec", "Connector", "NotAvailable", "Reading",
-           "active", "load", "use"]
+           "active", "load", "register", "use"]
 
 
 @dataclass(frozen=True)
@@ -30,6 +30,11 @@ def load(name: str | None = None) -> App:
         module = importlib.import_module(f"connectors.{spec.name}")
         _loaded[name] = App(spec, module.Connector(spec))
     return _loaded[name]
+
+
+def register(app: App) -> None:
+    """Add an app that is not in apps/ (used by tests for a tiny pretend app)."""
+    _loaded[app.name] = app
 
 
 def use(name: str | None) -> App:

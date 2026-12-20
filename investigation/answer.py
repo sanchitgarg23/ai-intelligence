@@ -61,7 +61,7 @@ def submit(app: App | None = None) -> dict[str, Any]:
 
 
 def __getattr__(name: str) -> Any:
-    """SERVICES, ACTIONS and SUBMIT for the app chosen with --app (the shop unless told otherwise)."""
+    """SERVICES, ACTIONS and SUBMIT for the app chosen with --app (the default app unless told otherwise)."""
     if name == "SERVICES":
         return services()
     if name == "ACTIONS":

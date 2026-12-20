@@ -35,6 +35,9 @@ answer_services:
 - postgres
 action_target_help: release id, service, provider or product id
 release_example: rel-0004
+hints:
+  start: python run.py up
+  break: python run.py break --random
 history_seconds: 600
 metric_step_seconds: 2
 locations:

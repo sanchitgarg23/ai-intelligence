@@ -17,7 +17,7 @@ TOOL_PART = {"search_logs": "logs", "query_metric": "metrics", "list_releases": 
              "get_service_health": "health"}
 
 
-class NotAvailable(Exception):
+class NotAvailable(RuntimeError):
     def __init__(self, part: str) -> None:
         super().__init__(f"not available: this app has no {part} connector")
         self.part = part

@@ -11,7 +11,7 @@ window.Live = (() => {
   };
   const num = (x, f) => (x == null ? "no data" : f(x));
 
-  const GAP = 30;  // seconds without a sample that break a line (the laptop slept, or the shop was away)
+  const GAP = 30;  // seconds without a sample that break a line (the laptop slept, or the app was away)
   const clockText = (t) => new Date(t * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
 
   function graph(series) {
@@ -22,7 +22,7 @@ window.Live = (() => {
     const have = series.filter((s) => s[1] != null || s[2] != null);
     if (have.length < 2) {
       root.append(svg("text", {x: W / 2, y: H / 2, "font-size": 14, fill: "#555d66", "text-anchor": "middle"},
-        "Waiting for numbers from the shop (it reports success only while checkouts are happening)."));
+        "Waiting for numbers from the app (it reports success only while it is serving requests)."));
       return root;
     }
     const t0 = series[0][0], t1 = series[series.length - 1][0];
@@ -73,23 +73,23 @@ window.Live = (() => {
     function draw(s) {
       if (!s) return;
       last = s;
-      const sh = s.shop, parts = [];
+      const sh = s.health, parts = [], app = s.app, cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
       const good = sh.success != null && sh.success > 0.99 && sh.p95 != null && sh.p95 < 2;
-      parts.push(h("div", {class: "card"}, h("h3", {}, "Shop health"),
+      parts.push(h("div", {class: "card"}, h("h3", {}, cap(app.name) + " health"),
         sh.reachable ? [h("span", {class: "stat"}, "Checkout success", h("b", {}, num(sh.success, (v) => (v * 100).toFixed(1) + "%"))),
           h("span", {class: "stat"}, "Response time p95", h("b", {}, num(sh.p95, (v) => v.toFixed(2) + " s"))),
           h("span", {class: "stat"}, "Checkouts per second", h("b", {}, num(sh.traffic, (v) => v.toFixed(1)))),
           h("p", {class: good ? "ok" : "no"}, good ? "✓ Healthy: success above 99% and p95 under 2 s." : "✗ Not healthy by the rules (success above 99% and p95 under 2 s).")]
-          : h("p", {class: "no"}, "The shop is not reachable. Start it with: python run.py up")));
+          : h("p", {class: "no"}, cap(app.title) + " is not reachable. Start it with: " + app.start)));
       parts.push(h("div", {class: "card"}, h("h3", {}, "Recovery graph"), graph(s.series),
         s.progress && s.progress.seconds != null ? h("p", {}, "Watching since the action ran: " + s.progress.seconds + " s, healthy for " + s.progress.good_for + " s of 60 s. ",
-          s.progress.recovered === true ? h("span", {class: "ok"}, "✓ RECOVERED") : s.progress.recovered === false ? h("span", {class: "no"}, "✗ NOT RECOVERED") : "Watching...") : h("p", {class: "muted"}, "The line is the real shop; recovery is decided by these rules, never by AI.")));
+          s.progress.recovered === true ? h("span", {class: "ok"}, "✓ RECOVERED") : s.progress.recovered === false ? h("span", {class: "no"}, "✗ NOT RECOVERED") : "Watching...") : h("p", {class: "muted"}, "The line is the real app; recovery is decided by these rules, never by AI.")));
       const inc = s.incident;
       if (!inc) {
-        parts.push(h("div", {class: "card"}, h("p", {}, "No incident is open. Break the shop on purpose in another terminal: ", h("code", {}, "python run.py break --random"), ", then reload this page.")));
+        parts.push(h("div", {class: "card"}, h("p", {}, "No incident is open. Break " + app.title + " on purpose in another terminal: ", h("code", {}, app.break), ", then reload this page.")));
       } else {
         parts.push(h("div", {class: "card"}, h("h3", {}, "Incident " + inc.id), h("p", {}, "Status: ", h("b", {}, inc.phase)), inc.message ? h("p", {class: "warn"}, inc.message) : null,
-          inc.can_start ? h("div", {}, h("p", {class: "muted"}, "Starting the investigation uses your Claude plan (about 10 to 25 minutes for the team). Nothing is run on the shop until you approve an action."),
+          inc.can_start ? h("div", {}, h("p", {class: "muted"}, "Starting the investigation uses your Claude plan (about 10 to 25 minutes for the team). Nothing is run on "+ app.title +" until you approve an action."),
             h("button", {class: "primary", onclick: () => act("/api/live/start", {})}, "Start the investigation")) : null));
         parts.push(h("h3", {}, "What the agents found, as it arrives"));
         parts.push(s.events.length ? h("ol", {class: "timeline", style: {maxHeight: "none"}}, s.events.map((e) => h("li", {}, h("div", {style: {padding: ".45rem .7rem"}}, agentTag(e.agent), e.kind === "check" ? [h("span", {class: "mono"}, e.evidence_id + " " + e.tool + " " + JSON.stringify(e.arguments)), " ", link(e.evidence_id)]
