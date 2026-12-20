@@ -8,3 +8,9 @@
 - Write clear, simple code with type hints. Explain each new idea to me in 1-2 plain sentences,
   because I must defend this project in interviews.
 - Pin dependency versions. Add automated tests for important logic.
+- Agents, their tools, the approval gate and the Live view reach an app only through the connector interface
+  (`connectors/base.py`: logs, metrics, releases, source, database, health, actions). Every service name, metric,
+  path and app-specific instruction lives in `apps/<name>/app.yaml` or `connectors/<name>/`, never in agent code
+  or instruction templates; a test fails if one appears there. A connector that lacks a part must say so: the
+  tool returns "not available" and the agent must say what it could not check. The rules on approval, tool
+  permission, untrusted text and secret answers are never relaxed for an app.

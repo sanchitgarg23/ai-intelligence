@@ -80,6 +80,16 @@ flowchart LR
   SC --> RES[lab/results] --> D[dashboard: Live, Replay, Results]
 ```
 
+### Agents are separate from the app (connectors)
+
+The agents, their tools and the approval gate never touch the shop directly. They use one **connector interface**
+with seven parts: logs, metrics, releases, source code, database, health and actions. The shop is the first
+connector (`connectors/shop/`); everything that names its services, metrics and paths is in `apps/shop/app.yaml`,
+and the agent instructions are templates filled in from that file. A connector says which parts it has. If a part
+is missing, its tool returns "not available" and the agent has to say what it could not check. A test fails if a
+shop name appears in agent code. **Only the shop is connected today**; a second app is not built yet. See
+[docs/PHASE8.md](docs/PHASE8.md).
+
 ## Run it
 
 **Look first** (Python 3.12+ only; no Docker, no key, works offline):
@@ -111,6 +121,7 @@ python run.py scan-secrets
 ## Main design decisions
 
 - **The model is sealed.** Each call is a fresh `claude -p` in an empty folder with no tools, no MCP, no memory or hooks, and no API key, and it is refused if that cannot be verified. See question 3 and 12 in [INTERVIEW.md](INTERVIEW.md).
+- **The agents do not know which app they are looking at.** They reach it only through the connector interface, and the shop's names live in `apps/shop/app.yaml`. A test enforces this.
 - **Agents can only read.** They use a few read-only tools on a recorded snapshot. Every claim cites an evidence id that links to the raw result.
 - **Actions go through a gate.** The AI never writes a command: code builds a proposal from a fixed list, one person approves that exact action once, and every step goes into a hash-chained audit log. Recovery is decided by rules, not by AI.
 - **The test is frozen before it runs.** The code is tagged in git before the test incidents are investigated, the runner refuses to continue if it changed, and the scorer opens the hidden answers only after every investigation is finished ([EVALUATION.md](EVALUATION.md)).
@@ -124,6 +135,7 @@ python run.py scan-secrets
 - The answer key accepts one service per incident, which understates the AI answers for database contention.
 - The team costs several times the tokens of one agent and did not score higher.
 - Built and tested on macOS. The continuous-integration workflow in `.github/workflows/` has not been run on GitHub yet.
+- Only the shop is connected. The connector interface is tested with a tiny pretend app that has only logs and source code, not with a real second app. Starting, breaking and evaluating an app (`up`, `break`, `eval` and similar) work for the shop only; `--app <name>` is accepted by every command, with `shop` as the default.
 - The static site shows saved recordings of test incidents; the live view only runs locally.
 
 ## What I would do next
@@ -134,4 +146,4 @@ Repeat each incident several times to measure run-to-run variation, add many mor
 
 - [INTERVIEW.md](INTERVIEW.md): 15 hard questions about this project, with answers from the code and results
 - [EVALUATION.md](EVALUATION.md): the scoring rules, written before any test result was seen
-- [docs/PHASE1.md](docs/PHASE1.md) the shop · [docs/PHASE2.md](docs/PHASE2.md) the fault lab · [docs/PHASE3.md](docs/PHASE3.md) the single agent · [docs/PHASE4.md](docs/PHASE4.md) the team · [docs/PHASE5.md](docs/PHASE5.md) approve and recover · [docs/PHASE7.md](docs/PHASE7.md) the dashboard and how to test it
+- [docs/PHASE1.md](docs/PHASE1.md) the shop · [docs/PHASE2.md](docs/PHASE2.md) the fault lab · [docs/PHASE3.md](docs/PHASE3.md) the single agent · [docs/PHASE4.md](docs/PHASE4.md) the team · [docs/PHASE5.md](docs/PHASE5.md) approve and recover · [docs/PHASE7.md](docs/PHASE7.md) the dashboard and how to test it · [docs/PHASE8.md](docs/PHASE8.md) connectors
