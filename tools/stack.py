@@ -9,25 +9,16 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from tools import shoprepo
+from tools import project, shoprepo
 from tools.releases import ReleaseLog
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = project.ROOT
+env_value = project.env_value  # kept here because older code imports it from here
 DATA = ROOT / "data"
 REPO = ROOT / "shop-repo"
 TEMPLATE = ROOT / "shop-template"
 RUNTIME = ROOT / "lab" / "runtime"
 LOG = ReleaseLog(DATA)
-
-
-def env_value(name: str, default: str) -> str:
-    env = ROOT / ".env"
-    if env.exists():
-        for line in env.read_text(encoding="utf-8").splitlines():
-            key, _, value = line.partition("=")
-            if key.strip() == name:
-                return value.strip() or default
-    return default
 
 
 def compose(*args: str, check: bool = True, quiet: bool = False, stdin: str | None = None) -> str:

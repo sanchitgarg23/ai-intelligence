@@ -4,7 +4,8 @@ from collections.abc import Callable
 from lab import incident, leaks, observe
 from lab.faults import FAULTS
 from lab.plan import scenario
-from tools import actions, stack
+from connectors.shop import actions
+from tools import stack
 
 
 def check_clean() -> None:

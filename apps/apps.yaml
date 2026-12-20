@@ -1,0 +1,2 @@
+# The app used when --app is not given.
+default: shop

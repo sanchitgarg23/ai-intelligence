@@ -3,6 +3,7 @@ import json
 import webbrowser
 from typing import Any
 
+import connectors
 from investigation import runner, snapshot
 from investigation.agent import Budget, investigate
 from investigation.ai import Config
@@ -10,10 +11,9 @@ from recovery import web
 from recovery.audit import Audit
 from recovery.desk import Desk
 from recovery.gate import Gate
-from recovery.world import Shop
 from tools import stack
 
-AUDIT = runner.RUNS / "audit.jsonl"   # kept when the shop is reset
+AUDIT = runner.RUNS / "audit.jsonl"   # kept when the app is reset
 
 
 def next_number(incident_id: str, mode: str) -> int:
@@ -35,7 +35,7 @@ def run_investigation(incident_id: str, mode: str, note: str = "", after_action:
                       ) -> tuple[str, dict[str, Any]]:
     number = next_number(incident_id, mode)
     name = incident_id
-    if after_action:  # new evidence: record the shop as it is now, beside the first record
+    if after_action:  # new evidence: record the app as it is now, beside the first record
         name = f"{incident_id}-after{number}"
         snapshot.capture(incident_id, name)
     elif not (snapshot.SNAPSHOTS / incident_id / "incident.json").exists():
@@ -50,8 +50,8 @@ def run_investigation(incident_id: str, mode: str, note: str = "", after_action:
 
 
 def serve(incident_id: str, mode: str, open_browser: bool = True) -> None:
-    snapshot.find_incident(incident_id)  # the shop must know this incident
-    world = Shop()
+    snapshot.find_incident(incident_id)  # the app must know this incident
+    world = connectors.active().connector.world()
     found = latest(incident_id, mode)
     if not found:
         print(f"No {mode} answer yet: the agents are investigating (this takes a few minutes)...", flush=True)

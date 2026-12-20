@@ -1,0 +1,1 @@
+Some parts of this app cannot be checked: {{parts}}. A tool for such a part returns "not available". In your final answer say plainly what you could not check, naming each part, and do not claim a cause is ruled out by something you could not look at.

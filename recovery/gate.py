@@ -10,25 +10,29 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+import connectors
+from connectors import App
 from recovery.audit import Audit
-from tools.releases import SERVICES
 
 APPROVAL_SECONDS = 600
 
-# action -> (risk, how to reverse it)
-ABOUT = {
-    "rollback_release": ("The service restarts and loses whatever the newer code added.",
-                         "Put the newer release back (the Reverse button)."),
-    "restart_service": ("The service is unavailable for a few seconds.", "A restart cannot be reversed."),
-    "enable_rate_limit": ("Some customers get 'too many requests' and must try again.",
-                          "Remove the limit (the Reverse button)."),
-    "end_db_session": ("Whatever that session had not saved is thrown away.", "This cannot be reversed."),
-    "switch_payment_provider": ("Payments go through the other company.",
-                                "Switch back (the Reverse button)."),
-    "quarantine_record": ("The product disappears from the shop until it is repaired.",
-                          "Release the product (the Reverse button)."),
-}
-REVERSIBLE = ("rollback_release", "enable_rate_limit", "switch_payment_provider", "quarantine_record")
+
+
+def about(app: App | None = None) -> dict[str, tuple[str, str]]:
+    """action -> (risk, how to reverse it), from the app's connector."""
+    return {a.name: (a.risk, a.undo) for a in (app or connectors.active()).connector.actions}
+
+
+def reversible(app: App | None = None) -> tuple[str, ...]:
+    return tuple(a.name for a in (app or connectors.active()).connector.actions if a.reversible)
+
+
+def __getattr__(name: str) -> Any:
+    if name == "ABOUT":
+        return about()
+    if name == "REVERSIBLE":
+        return reversible()
+    raise AttributeError(name)
 
 
 class Refused(RuntimeError):
@@ -36,16 +40,9 @@ class Refused(RuntimeError):
 
 
 class World(Protocol):
-    """What the gate may ask about, and do to, the running shop."""
+    """What the gate may ask about, and do to, the running app."""
 
     def open_incident(self) -> str | None: ...
-    def running_release(self, service: str) -> str: ...
-    def release_service(self, release_id: str) -> str | None: ...
-    def earlier_release(self, service: str) -> str: ...
-    def stuck_sessions(self) -> list[int]: ...
-    def product_exists(self, product_id: int) -> bool: ...
-    def payment_provider(self) -> str: ...
-    def normal_rate(self, incident_id: str) -> float: ...
     def execute(self, action: str, params: dict[str, Any]) -> None: ...
     def reverse(self, action: str, params: dict[str, Any]) -> None: ...
 
@@ -70,46 +67,12 @@ class Proposal:
         return f"{'REVERSE ' if self.reversing else ''}{self.action}({inside})"
 
 
-def _parameters(answer: dict[str, Any], incident_id: str, world: World) -> dict[str, Any]:
-    """Turns the AI's words into exact parameters, checking that each target exists."""
-    action = answer["proposed_action"]
-    target = str(answer.get("action_target") or "").strip()
-    service = answer.get("affected_service", "")
-    if action == "rollback_release":
-        release_service = world.release_service(target) if target.startswith("rel-") else None
-        name = release_service or (target if target in SERVICES else service)
-        if name not in SERVICES:
-            raise ValueError(f"there is no shop service to roll back ({target or service})")
-        running = world.running_release(name)
-        if release_service and target != running:
-            raise ValueError(f"{target} is not the release {name} is running now ({running})")
-        return {"service": name, "undo_release": running, "back_to": world.earlier_release(name)}
-    if action == "restart_service":
-        name = target or service
-        if name not in (*SERVICES, "redis"):
-            raise ValueError(f"{name!r} is not a service that can be restarted")
-        return {"service": name}
-    if action == "enable_rate_limit":
-        # Code chooses the limit: three times the normal traffic measured before the trouble.
-        return {"per_second": max(1, round(3 * world.normal_rate(incident_id)))}
-    if action == "end_db_session":
-        if not (pids := world.stuck_sessions()):
-            raise ValueError("no database session is holding a transaction open")
-        return {"pids": pids}
-    if action == "switch_payment_provider":
-        current = world.payment_provider()
-        return {"provider": "backup" if current == "primary" else "primary", "from_provider": current}
-    if action == "quarantine_record":
-        if not target.isdigit() or not world.product_exists(int(target)):
-            raise ValueError(f"there is no product {target!r}")
-        return {"product_id": int(target)}
-    raise ValueError("there is nothing to run" if action == "none" else f"unknown action {action!r}")
-
-
-def build(answer: dict[str, Any], incident_id: str, run_id: str, world: World) -> Proposal:
+def build(answer: dict[str, Any], incident_id: str, run_id: str, world: World, app: App | None = None) -> Proposal:
+    """Only the app's connector knows how to turn the AI's words into exact, checked parameters."""
     action = str(answer.get("proposed_action", "none"))
     try:
-        return Proposal(incident_id, action, _parameters(answer, incident_id, world), run_id)
+        params = (app or connectors.active()).connector.parameters(answer, incident_id, world)
+        return Proposal(incident_id, action, params, run_id)
     except (ValueError, KeyError, RuntimeError) as error:
         return Proposal(incident_id, action, {}, run_id, problem=str(error))
 

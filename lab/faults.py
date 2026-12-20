@@ -19,7 +19,7 @@ class Fault:
     id: str
     cause: str                      # the true answer, in words
     affected_service: str
-    fix_action: str                 # a name in tools/actions.py
+    fix_action: str                 # a name in connectors/shop/actions.py
     release: patches.Patch | None = None
     inject: Callable[[Params], None] | None = None
     draw: Callable[[random.Random], Params] = lambda rng: {}

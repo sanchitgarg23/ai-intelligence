@@ -5,7 +5,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from investigation.snapshot import COMPONENTS, METRICS, SERVICES, Snapshot, epoch, iso
+import connectors
+from connectors import TOOL_PART, AppSpec, NotAvailable
+from investigation.snapshot import Snapshot, epoch, iso
 
 MAX_RESULT_CHARS = 3500
 LEVELS = ("INFO", "WARNING", "ERROR")
@@ -24,20 +26,34 @@ def _tool(name: str, description: str, properties: dict[str, Any], required: tup
 
 TIMES = {"start": _text("ISO time, optional"), "end": _text("ISO time, optional")}
 
-DEFINITIONS = {d["function"]["name"]: d for d in (
-    _tool("search_logs", "Search the shop's logs. Returns counts by message and a few sample lines.",
-          {"service": _text("service name, optional", enum=list(COMPONENTS[:5])),
-           "level": _text("optional", enum=list(LEVELS)), "text": _text("words to look for, optional")} | TIMES),
-    _tool("query_metric", "A metric before the incident and during it.",
-          {"name": _text("metric", enum=list(METRICS)), "service": _text("optional service")} | TIMES, ("name",)),
-    _tool("list_releases", "Releases (deployments and rollbacks), oldest first.", dict(TIMES)),
-    _tool("get_release_diff", "The code change of one release.",
-          {"release_id": _text("for example rel-0004")}, ("release_id",)),
-    _tool("read_source", "Read a source file of a shop service. Leave file empty to list files.",
-          {"service": _text("service", enum=list(SERVICES)), "file": _text("file name, optional")}, ("service",)),
-    _tool("get_db_activity", "Database sessions, locks and long transactions at the time of the incident.", {}),
-    _tool("get_service_health", "Whether each component is running, at the time of the incident.", {}),
-)}
+def definitions(spec: AppSpec | None = None) -> dict[str, dict[str, Any]]:
+    """The tool list an agent is offered. Names and descriptions of the app come from its app.yaml."""
+    spec = spec or connectors.active().spec
+    return {d["function"]["name"]: d for d in (
+        _tool("search_logs", f"Search {spec.title}'s logs. Returns counts by message and a few sample lines.",
+              {"service": _text("service name, optional", enum=list(spec.log_services)),
+               "level": _text("optional", enum=list(LEVELS)), "text": _text("words to look for, optional")} | TIMES),
+        _tool("query_metric", "A metric before the incident and during it.",
+              {"name": _text("metric", enum=list(spec.metrics)), "service": _text("optional service")} | TIMES,
+              ("name",)),
+        _tool("list_releases", "Releases (deployments and rollbacks), oldest first.", dict(TIMES)),
+        _tool("get_release_diff", "The code change of one release.",
+              {"release_id": _text(f"for example {spec.release_example}")}, ("release_id",)),
+        _tool("read_source", f"Read a source file of a {spec.service_noun}. Leave file empty to list files.",
+              {"service": _text("service", enum=list(spec.source_services)),
+               "file": _text("file name, optional")}, ("service",)),
+        _tool("get_db_activity", "Database sessions, locks and long transactions at the time of the incident.", {}),
+        _tool("get_service_health", "Whether each component is running, at the time of the incident.", {}),
+    )}
+
+
+TOOL_NAMES = tuple(TOOL_PART)  # the same for every app; each name needs one part of the connector
+
+
+def __getattr__(name: str) -> Any:
+    if name == "DEFINITIONS":  # for the app chosen with --app
+        return definitions()
+    raise AttributeError(name)
 
 
 def shorten(line: dict[str, Any]) -> dict[str, Any]:
@@ -50,29 +66,39 @@ def shorten(line: dict[str, Any]) -> dict[str, Any]:
 
 
 class Toolbox:
-    """The tools of one investigation. `allowed` limits which of them may be used."""
+    """The tools of one investigation. `allowed` limits which of them may be used.
 
-    def __init__(self, snapshot: Snapshot, evidence_dir: Path, allowed: tuple[str, ...] = tuple(DEFINITIONS),
+    Every tool reads through `snapshot.reading`, the connector's view of the recorded incident."""
+
+    def __init__(self, snapshot: Snapshot, evidence_dir: Path, allowed: tuple[str, ...] | None = None,
                  prefix: str = "E") -> None:
         self.snapshot = snapshot
+        self.reading = snapshot.reading
+        self.app = snapshot.app
+        self.definitions_by_name = definitions(self.app.spec)
         self.evidence_dir = evidence_dir
-        self.allowed = allowed
+        self.allowed = tuple(self.definitions_by_name) if allowed is None else allowed
         self.prefix = prefix  # each agent of a team numbers its own evidence, so ids never clash
         self.evidence: dict[str, dict[str, Any]] = {}
 
     def definitions(self) -> list[dict[str, Any]]:
-        return [DEFINITIONS[name] for name in self.allowed]
+        return [self.definitions_by_name[name] for name in self.allowed]
 
     def call(self, name: str, arguments: dict[str, Any]) -> tuple[str, str]:
         """Run a tool. Returns (evidence id, result text)."""
         try:
             if name not in self.allowed:
                 raise PermissionError(f"there is no tool named {name!r} for you")
-            known = DEFINITIONS[name]["function"]["parameters"]["properties"]
+            known = self.definitions_by_name[name]["function"]["parameters"]["properties"]
             if unknown := set(arguments) - set(known):
                 raise ValueError(f"unknown arguments: {', '.join(sorted(unknown))}")
             method: Callable[..., Any] = getattr(self, f"_{name}")
-            result = method(**{k: v for k, v in arguments.items() if v not in ("", None)})
+            try:
+                if TOOL_PART[name] not in self.app.connector.parts:
+                    raise NotAvailable(TOOL_PART[name])
+                result = method(**{k: v for k, v in arguments.items() if v not in ("", None)})
+            except NotAvailable as missing:  # saved as evidence, so the agent can cite what it could not check
+                result = {"available": False, "part": missing.part, "message": str(missing)}
         except (ValueError, TypeError, KeyError, PermissionError) as error:
             return "", f"ERROR: {error}"
         text = json.dumps(result, separators=(",", ":"))
@@ -93,7 +119,7 @@ class Toolbox:
         # Without a start time, look at the minutes around the incident, not all of history.
         low, high = self._window(start or iso(epoch(self.snapshot.incident["started_at"]) - 60), end)
         low_text, high_text = iso(low), iso(high) if high != float("inf") else "9999"
-        found = [line for line in self.snapshot.logs
+        found = [line for line in self.reading.logs()
                  if low_text <= line["time"] <= high_text
                  and (not service or line["service"] == service)
                  and (not level or line["level"] == level)
@@ -112,11 +138,11 @@ class Toolbox:
 
     def _query_metric(self, name: str, service: str | None = None, start: str | None = None,
                       end: str | None = None) -> dict[str, Any]:
-        if name not in METRICS:
-            raise ValueError(f"unknown metric; choose one of: {', '.join(METRICS)}")
+        if name not in self.app.spec.metrics:
+            raise ValueError(f"unknown metric; choose one of: {', '.join(self.app.spec.metrics)}")
         began = epoch(self.snapshot.incident["started_at"])
         low, high = self._window(start or iso(began - 15), end)
-        series = self.snapshot.metrics.get(name, {})
+        series = self.reading.metrics(name)
         # Some numbers exist only for the shop as a whole; naming a service must not hide them.
         if service and service != "all" and set(series) != {"all"}:
             series = {service: series[service]} if service in series else {}
@@ -140,10 +166,10 @@ class Toolbox:
         low, high = self._window(start, end)
         return {"incident_started": self.snapshot.incident["started_at"], "releases": [
             {k: r[k] for k in ("release_id", "service", "time", "kind", "message")}
-            for r in self.snapshot.releases if low <= epoch(r["time"]) <= high]}
+            for r in self.reading.releases() if low <= epoch(r["time"]) <= high]}
 
     def _get_release_diff(self, release_id: str) -> dict[str, Any]:
-        for release in self.snapshot.releases:
+        for release in self.reading.releases():
             if release["release_id"] == release_id:
                 return {k: release[k] for k in ("release_id", "service", "time", "message")} | {
                     "diff": release["diff"] or "(first release, no change to show)"}
@@ -151,16 +177,11 @@ class Toolbox:
 
     def _read_source(self, service: str, file: str | None = None) -> dict[str, Any]:
         if file is None:
-            return {"service": service, "files": self.snapshot.source_files(service)}
-        return {"service": service, "file": file, "content": self.snapshot.source(service, file)}
+            return {"service": service, "files": self.reading.source_files(service)}
+        return {"service": service, "file": file, "content": self.reading.source(service, file)}
 
     def _get_db_activity(self) -> dict[str, Any]:
-        sessions = self.snapshot.db_activity["sessions"]
-        interesting = [s for s in sessions if s["state"] != "idle" or s["blocked_by"]]
-        return {"sessions_total": len(sessions),
-                "by_state": Counter(s["state"] or "none" for s in sessions),
-                "waiting_for_a_lock": sum(s["wait_event_type"] == "Lock" for s in sessions),
-                "active_or_blocked": interesting[:12], "table_locks": self.snapshot.db_activity["table_locks"]}
+        return self.reading.database()
 
     def _get_service_health(self) -> dict[str, Any]:
-        return self.snapshot.health
+        return self.reading.health()

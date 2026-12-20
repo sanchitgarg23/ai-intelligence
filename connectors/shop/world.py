@@ -2,8 +2,9 @@
 import json
 from typing import Any
 
+from connectors.shop import actions
 from investigation import snapshot
-from tools import actions, stack
+from tools import stack
 
 
 class Shop:
@@ -41,7 +42,7 @@ class Shop:
     def normal_rate(self, incident_id: str) -> float:
         recorded = snapshot.load(incident_id)
         began = snapshot.epoch(recorded.incident["started_at"])
-        points = recorded.metrics.get("checkouts_per_second", {}).get("all", [])
+        points = recorded.reading.metrics("checkouts_per_second").get("all", [])
         before = [v for t, v in points if began - 180 <= t <= began - 30]
         if not before:
             raise ValueError("there is no record of the normal traffic")

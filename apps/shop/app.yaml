@@ -1,0 +1,64 @@
+# Everything the agents and tools need to know about this app. Code never hard-codes these names.
+name: shop
+title: the shop
+description: a small online shop
+service_noun: shop service
+components_text: |-
+  Components: shop (takes checkouts; calls inventory, then payments), inventory (stock), payments (calls the
+  provider), provider-primary (outside payment company), provider-backup (unused spare), postgres, redis
+  (cache of the product list).
+components:
+- shop
+- inventory
+- payments
+- provider-primary
+- provider-backup
+- postgres
+- redis
+log_services:
+- shop
+- inventory
+- payments
+- provider-primary
+- provider-backup
+source_services:
+- shop
+- inventory
+- payments
+answer_services:
+- shop
+- inventory
+- payments
+- provider-primary
+- provider-backup
+- redis
+- postgres
+action_target_help: release id, service, provider or product id
+release_example: rel-0004
+history_seconds: 600
+metric_step_seconds: 2
+locations:
+  logs: data/logs
+  source: shop-repo
+  releases: data/releases.jsonl
+  prometheus_port_variable: PROMETHEUS_PORT
+  prometheus_default_port: '9090'
+  status_port_variable: STATUS_PORT
+  status_default_port: '8080'
+metrics:
+  success_rate: sum(rate(checkouts_total{outcome="success"}[15s])) / sum(rate(checkouts_total{outcome=~"success|failure"}[15s]))
+  checkout_p95_seconds: histogram_quantile(0.95, sum by (le) (rate(checkout_duration_seconds_bucket[15s])))
+  checkouts_per_second: sum(rate(checkouts_total[15s]))
+  requests_per_second: sum by (service) (rate(http_requests_total[15s]))
+  errors_per_second: sum by (service) (rate(http_requests_total{status=~"5.."}[15s]))
+  response_p95_seconds: histogram_quantile(0.95, sum by (service, le) (rate(http_request_duration_seconds_bucket[15s])))
+  db_pool_in_use: db_pool_in_use
+  db_pool_max: db_pool_max
+  db_connections: db_connections
+  db_lock_waits: db_lock_waits
+  redis_up: redis_up
+  stock_failures_per_second: sum by (service) (rate(stock_failures_total[15s]))
+  payment_failures_per_second: sum by (service) (rate(payment_failures_total[15s]))
+  cpu_cores_used: rate(process_cpu_seconds_total[15s])
+  memory_megabytes: process_resident_memory_bytes / 1048576
+  service_reachable: up

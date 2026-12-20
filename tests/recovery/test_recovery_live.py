@@ -15,7 +15,7 @@ from lab.plan import scenario
 from recovery import gate as gates
 from recovery.audit import Audit
 from recovery.watch import watch
-from recovery.world import Shop
+from connectors.shop.world import Shop
 from tools import stack
 
 

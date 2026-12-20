@@ -6,6 +6,7 @@ from collections import deque
 from pathlib import Path
 from typing import Any
 
+import connectors
 from dashboard import recording
 from investigation import runner, snapshot
 from lab import incident
@@ -14,7 +15,6 @@ from recovery import gate as gates
 from recovery.audit import Audit
 from recovery.desk import Desk
 from recovery.gate import Gate
-from recovery.world import Shop
 
 
 def is_test_incident(incident_id: str) -> bool:
@@ -26,7 +26,7 @@ def is_test_incident(incident_id: str) -> bool:
 class Live:
     def __init__(self, incident_id: str | None, mode: str = "team", world: Any = None) -> None:
         self.wanted, self.mode = incident_id, mode
-        self.world = world or Shop()
+        self.world = world or connectors.active().connector.world()
         self.series: deque[list[float | None]] = deque(maxlen=400)
         self.desk: Desk | None = None
         self.run_id = ""

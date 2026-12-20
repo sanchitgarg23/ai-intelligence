@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import connectors
 from investigation import runner, snapshot
 from investigation.agent import Budget, investigate
 from investigation.ai import Config, setting
@@ -23,7 +24,6 @@ from lab.plan import Scenario, group, scenario
 from recovery import gate as gates
 from recovery.audit import Audit
 from recovery.watch import watch
-from recovery.world import Shop
 from tools import stack
 
 # Round v1 is finished and kept as it was. Round v2 tests the fixes on 30 new incidents.
@@ -152,7 +152,7 @@ def live_one(s: Scenario, client: Any) -> dict[str, Any]:
     time.sleep(20)
     snapshot.capture(truth_id)
     answer = investigate_team(snapshot.load(truth_id), client, Budget.from_env(), EVAL / "live-runs" / truth_id)
-    world = Shop()
+    world = connectors.active().connector.world()
     gate = gates.Gate(world, Audit(EVAL / "audit.jsonl"))
     proposal = gates.build(answer, truth_id, "live", world)
     outcome: dict[str, Any] = {"incident": truth_id, "proposed": proposal.text, "recovered": False}
