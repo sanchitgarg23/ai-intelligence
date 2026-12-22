@@ -1,0 +1,66 @@
+# The second app. It runs from a separate copy; see CONNECT_YOUR_APP.md.
+name: anonchat
+title: the chat app
+description: an anonymous one-to-one chat app
+service_noun: chat app service
+components_text: |-
+  Components: chat-server (Node.js; users join over a web socket and are matched with a partner, then exchange
+  messages; keeps the waiting queue, rooms, bans and counters in redis), face-check (Python; checks a selfie
+  before camera users may join; text-only users skip it), redis (the only data store).
+  A join counts as successful only if the user gets a partner within 10 seconds.
+components: [chat-server, face-check, redis]
+log_services: [chat-server, face-check]
+source_services: [chat-server, face-check]
+answer_services: [chat-server, face-check, redis]
+action_target_help: release id or service
+release_example: rel-0003
+hints:
+  start: python run.py up --app anonchat
+  break: python run.py break --random --app anonchat
+history_seconds: 600
+metric_step_seconds: 2
+locations:
+  root_variable: ANONCHAT_LAB_DIR
+  root_default: ../anonchat-lab
+  logs: data/logs
+  releases: data/releases.jsonl
+  incidents: data/incidents
+  prometheus_port_variable: ANONCHAT_PROMETHEUS_PORT
+  prometheus_default_port: '19090'
+# Match success includes pairing: a join with no partner after 10 seconds is a failure.
+# The p95 limit is 5 x the highest p95 of a 10-minute healthy run (0.35 s), rounded up to 1.8 s.
+health:
+- key: success
+  label: Match success
+  format: percent
+  query: sum(rate(match_requests_total{outcome="success"}[15s])) / sum(rate(match_requests_total{outcome=~"success|failure"}[15s]))
+  recovered: {above: 0.99}
+  alert: {below: 0.90}
+  symptom: Match success rate is {value} (limit {limit})
+- key: p95
+  label: Join response time p95
+  format: seconds
+  query: histogram_quantile(0.95, sum by (le) (rate(match_duration_seconds_bucket[15s])))
+  recovered: {below: 1.8}
+  alert: {above: 1.8}
+  symptom: 95th percentile join response time is {value} (limit {limit})
+- key: traffic
+  label: Joins per second
+  format: rate
+  unit: joins
+  query: sum(rate(join_requests_total[15s])) or vector(0)
+  alert: {below: 0.5}
+  symptom: Joins per second is {value} (limit {limit})
+recovery: {hold_seconds: 60, timeout_seconds: 180}
+alert: {hold_seconds: 30, clear_seconds: 30}
+metrics:
+  match_success_rate: sum(rate(match_requests_total{outcome="success"}[15s])) / sum(rate(match_requests_total{outcome=~"success|failure"}[15s]))
+  match_p95_seconds: histogram_quantile(0.95, sum by (le) (rate(match_duration_seconds_bucket[15s])))
+  joins_per_second: sum(rate(join_requests_total[15s]))
+  failed_joins_per_second: sum(rate(match_requests_total{outcome="failure"}[15s]))
+  time_to_pair_p95_seconds: histogram_quantile(0.95, sum by (le) (rate(match_pair_seconds_bucket[15s])))
+  chat_messages_per_second: sum(rate(chat_messages_total[15s]))
+  requests_per_second: sum by (service) (rate(http_requests_total[15s]))
+  errors_per_second: sum by (service) (rate(http_requests_total{status=~"5.."}[15s]))
+  response_p95_seconds: histogram_quantile(0.95, sum by (service, le) (rate(http_request_duration_seconds_bucket[15s])))
+  dependency_failures_per_second: sum by (dependency) (rate(dependency_calls_total{outcome="failure"}[15s]))

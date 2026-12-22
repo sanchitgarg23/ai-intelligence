@@ -14,27 +14,35 @@ window.Live = (() => {
   const GAP = 30;  // seconds without a sample that break a line (the laptop slept, or the app was away)
   const clockText = (t) => new Date(t * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
 
-  function graph(series) {
-    // success rate (0 to 100%) as a solid line, p95 (0 to 5 s, drawn on the same height) as a dashed line
+  const show = (format, v) => format === "percent" ? (v * 100).toFixed(1) + "%" : format === "seconds" ? v.toFixed(2) + " s" : v.toFixed(1);
+  const STYLES = [{color: "#1a47c8", dash: "", limit: "#116329", limitDash: "5 4", word: "solid blue"},
+                  {color: "#a4151e", dash: "6 3", limit: "#8a5a00", limitDash: "2 4", word: "dashed red"}];
+
+  function graph(series, lines) {
+    // each health number with a recovery limit is one line; percentages use 0 to 100%, the rest their own scale
     const W = 640, H = 240, L = 44, R = 14, T = 14, B = 44;
     const root = svg("svg", {viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img",
-      "aria-label": "Checkout success rate and p95 response time over the last samples"});
-    const have = series.filter((s) => s[1] != null || s[2] != null);
-    if (have.length < 2) {
+      "aria-label": "The app's health numbers over the last samples"});
+    const have = series.filter((s) => s.slice(1).some((v) => v != null));
+    if (have.length < 2 || !lines.length) {
       root.append(svg("text", {x: W / 2, y: H / 2, "font-size": 14, fill: "#555d66", "text-anchor": "middle"},
-        "Waiting for numbers from the app (it reports success only while it is serving requests)."));
+        "Waiting for numbers from the app (it reports them only while it is serving requests)."));
       return root;
     }
     const t0 = series[0][0], t1 = series[series.length - 1][0];
     const x = (t) => L + (t - t0) / Math.max(1, t1 - t0) * (W - L - R);
-    const ys = (v) => T + (1 - Math.min(1, Math.max(0, v))) * (H - T - B);
-    const yp = (v) => T + (1 - Math.min(5, Math.max(0, v)) / 5) * (H - T - B);
-    for (const [v, label] of [[0, "0%"], [0.5, "50%"], [1, "100%"]])
-      root.append(svg("line", {x1: L, x2: W - R, y1: ys(v), y2: ys(v), stroke: "#d9d6cf"}), svg("text", {x: 4, y: ys(v) + 4, "font-size": 11, fill: "#555d66"}, label));
-    root.append(svg("line", {x1: L, x2: W - R, y1: ys(0.99), y2: ys(0.99), stroke: "#116329", "stroke-dasharray": "5 4"}),
-      svg("text", {x: W - R - 4, y: ys(0.99) - 4, "font-size": 11, fill: "#116329", "text-anchor": "end"}, "success must be above 99%"),
-      svg("line", {x1: L, x2: W - R, y1: yp(2), y2: yp(2), stroke: "#8a5a00", "stroke-dasharray": "2 4"}),
-      svg("text", {x: W - R - 4, y: yp(2) - 4, "font-size": 11, fill: "#8a5a00", "text-anchor": "end"}, "p95 must be under 2 s (scale 0 to 5 s)"));
+    const top = (line) => line.format === "percent" ? 1 : line.limit * 2.5;
+    const y = (line) => (v) => T + (1 - Math.min(top(line), Math.max(0, v)) / top(line)) * (H - T - B);
+    for (const [v, label] of [[0, "0%"], [0.5, "50%"], [1, "100%"]]) {
+      const at = T + (1 - v) * (H - T - B);
+      root.append(svg("line", {x1: L, x2: W - R, y1: at, y2: at, stroke: "#d9d6cf"}), svg("text", {x: 4, y: at + 4, "font-size": 11, fill: "#555d66"}, label));
+    }
+    lines.slice(0, STYLES.length).forEach((line, i) => {
+      const st = STYLES[i], at = y(line)(line.limit);
+      root.append(svg("line", {x1: L, x2: W - R, y1: at, y2: at, stroke: st.limit, "stroke-dasharray": st.limitDash}),
+        svg("text", {x: W - R - 4, y: at - 4, "font-size": 11, fill: st.limit, "text-anchor": "end"},
+          line.label + " must be " + line.needs + (line.format === "percent" ? "" : " (scale 0 to " + top(line) + " s)")));
+    });
     for (const t of [t0, (t0 + t1) / 2, t1])
       root.append(svg("text", {x: x(t), y: H - 24, "font-size": 11, fill: "#555d66", "text-anchor": t === t0 ? "start" : t === t1 ? "end" : "middle"}, clockText(t)));
     // one line per run of samples without a gap, so a sleep or a missing number never draws a false ramp
@@ -50,8 +58,9 @@ window.Live = (() => {
       const last = [...series].reverse().find((s) => s[idx] != null);
       if (last) root.append(svg("circle", {cx: x(last[0]), cy: fy(last[idx]), r: 5, fill: color, stroke: "#fff", "stroke-width": 2}));
     };
-    line(1, ys, "#1a47c8"); line(2, yp, "#a4151e", "6 3");
-    root.append(svg("text", {x: L, y: H - 6, "font-size": 11, fill: "#555d66"}, "solid blue: success rate · dashed red: p95 seconds · a break in a line means no numbers at that time"));
+    lines.slice(0, STYLES.length).forEach((l, i) => line(i + 1, y(l), STYLES[i].color, STYLES[i].dash));
+    root.append(svg("text", {x: L, y: H - 6, "font-size": 11, fill: "#555d66"},
+      lines.slice(0, STYLES.length).map((l, i) => STYLES[i].word + ": " + l.label).join(" · ") + " · a gap means no numbers"));
     return root;
   }
 
@@ -74,15 +83,12 @@ window.Live = (() => {
       if (!s) return;
       last = s;
       const sh = s.health, parts = [], app = s.app, cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
-      const good = sh.success != null && sh.success > 0.99 && sh.p95 != null && sh.p95 < 2;
       parts.push(h("div", {class: "card"}, h("h3", {}, cap(app.name) + " health"),
-        sh.reachable ? [h("span", {class: "stat"}, "Checkout success", h("b", {}, num(sh.success, (v) => (v * 100).toFixed(1) + "%"))),
-          h("span", {class: "stat"}, "Response time p95", h("b", {}, num(sh.p95, (v) => v.toFixed(2) + " s"))),
-          h("span", {class: "stat"}, "Checkouts per second", h("b", {}, num(sh.traffic, (v) => v.toFixed(1)))),
-          h("p", {class: good ? "ok" : "no"}, good ? "✓ Healthy: success above 99% and p95 under 2 s." : "✗ Not healthy by the rules (success above 99% and p95 under 2 s).")]
+        sh.reachable ? [(sh.items || []).map((n) => h("span", {class: "stat"}, n.label, h("b", {}, num(n.value, (v) => show(n.format, v))))),
+          h("p", {class: sh.good ? "ok" : "no"}, sh.good ? "✓ Healthy: " + sh.rules + "." : "✗ Not healthy by the rules (" + sh.rules + ").")]
           : h("p", {class: "no"}, cap(app.title) + " is not reachable. Start it with: " + app.start)));
-      parts.push(h("div", {class: "card"}, h("h3", {}, "Recovery graph"), graph(s.series),
-        s.progress && s.progress.seconds != null ? h("p", {}, "Watching since the action ran: " + s.progress.seconds + " s, healthy for " + s.progress.good_for + " s of 60 s. ",
+      parts.push(h("div", {class: "card"}, h("h3", {}, "Recovery graph"), graph(s.series, sh.lines || []),
+        s.progress && s.progress.seconds != null ? h("p", {}, "Watching since the action ran: " + s.progress.seconds + " s, healthy for " + s.progress.good_for + " s of " + sh.hold_seconds + " s. ",
           s.progress.recovered === true ? h("span", {class: "ok"}, "✓ RECOVERED") : s.progress.recovered === false ? h("span", {class: "no"}, "✗ NOT RECOVERED") : "Watching...") : h("p", {class: "muted"}, "The line is the real app; recovery is decided by these rules, never by AI.")));
       const inc = s.incident;
       if (!inc) {

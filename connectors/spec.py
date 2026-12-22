@@ -25,6 +25,9 @@ class AppSpec:
     history_seconds: int = 600
     metric_step_seconds: int = 2
     locations: dict[str, str] = field(default_factory=dict)
+    health: tuple[dict[str, Any], ...] = ()   # the health numbers, with their recovery and alert limits
+    recovery: dict[str, float] = field(default_factory=dict)
+    alert: dict[str, float] = field(default_factory=dict)
     hints: dict[str, str] = field(default_factory=dict)  # commands to show a person: "start" and "break"
 
     @property
@@ -44,7 +47,7 @@ def default_name() -> str:
 def read_spec(path: Path) -> AppSpec:
     raw: dict[str, Any] = yaml.safe_load(path.read_text(encoding="utf-8"))
     tuples = ("components", "log_services", "source_services", "answer_services")
-    return AppSpec(**{k: (tuple(v) if k in tuples else v) for k, v in raw.items()})
+    return AppSpec(**{k: (tuple(v) if k in (*tuples, "health") else v) for k, v in raw.items()})
 
 
 def load_spec(name: str) -> AppSpec:

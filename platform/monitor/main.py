@@ -16,7 +16,7 @@ from fastapi import FastAPI, Response
 from fastapi.responses import FileResponse
 from prometheus_client import CONTENT_TYPE_LATEST, Gauge, generate_latest
 
-from monitor.alerts import Alerter
+from monitor.alerts import Alerter, load_rules
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -32,13 +32,12 @@ DB_LOCK_WAITS = Gauge("db_lock_waits", "Database sessions waiting for a lock")
 
 # A short window reacts fast and forgets a brief restart quickly.
 WINDOW = "15s"
+RULES = load_rules()
 QUERIES = {
+    # The health numbers come from the app's app.yaml.
+    **{n["key"]: n["query"] for n in RULES["health"]},
     # Requests turned away by a rate limit are reported separately, not as failures.
-    "success": f'sum(rate(checkouts_total{{outcome="success"}}[{WINDOW}])) / '
-               f'sum(rate(checkouts_total{{outcome=~"success|failure"}}[{WINDOW}]))',
     "limited": f'sum(rate(checkouts_total{{outcome="limited"}}[{WINDOW}]))',
-    "p95": f"histogram_quantile(0.95, sum by (le) (rate(checkout_duration_seconds_bucket[{WINDOW}])))",
-    "traffic": f"sum(rate(checkouts_total[{WINDOW}]))",
 }
 
 
@@ -87,16 +86,16 @@ def save_incident(incident: dict[str, Any]) -> None:
 
 
 async def measure_loop(app: FastAPI) -> None:
-    alerter = Alerter(open_incident=next((i for i in read_incidents() if i["status"] == "open"), None))
+    alerter = Alerter(rules=RULES, open_incident=next((i for i in read_incidents() if i["status"] == "open"), None))
     async with httpx.AsyncClient(timeout=3) as client:
         while True:
             try:
                 numbers = await read_numbers(client)
-                changed = alerter.observe(time.time(), numbers["success"], numbers["p95"])
+                changed = alerter.observe(time.time(), **{n["key"]: numbers[n["key"]] for n in RULES["health"]})
                 if changed:
                     save_incident(changed)
                     logger.info("incident %s %s: %s", changed["id"], changed["status"], changed["symptoms"])
-                app.state.history.append({k: numbers[k] for k in ("success", "p95", "traffic")} | {"time": time.time()})
+                app.state.history.append({n["key"]: numbers[n["key"]] for n in RULES["health"]} | {"time": time.time()})
                 del app.state.history[:-150]
                 app.state.numbers = numbers
                 app.state.measured_at = time.time()

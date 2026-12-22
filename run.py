@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The one command line for the project: python run.py <command>"""
 import argparse
+import importlib
 import json
 import os
 import subprocess
@@ -232,6 +233,16 @@ def cmd_scan_secrets(_: argparse.Namespace) -> None:
     print("No secret found: no key pattern, no .env or answer file, and no value from your .env.")
 
 
+def cmd_inspect(args: argparse.Namespace) -> None:
+    from tools import inspect_app
+    print(inspect_app.report(args.path))
+
+
+def cmd_connect(args: argparse.Namespace) -> None:
+    from tools import connect_app
+    print(connect_app.connect(args.app_yaml))
+
+
 def cmd_trace(args: argparse.Namespace) -> None:
     print(runner.trace_file(args.run_id).read_text(encoding="utf-8"))
 
@@ -377,26 +388,44 @@ def build_parser() -> argparse.ArgumentParser:
     test = commands.add_parser("test", help="run automated tests")
     test.add_argument("--live", action="store_true", help="tests that need the running shop")
     test.set_defaults(run=cmd_test)
+    look_at = commands.add_parser("inspect", help="what a folder offers an investigation (reads only)")
+    look_at.add_argument("path")
+    look_at.set_defaults(run=cmd_inspect)
+    join = commands.add_parser("connect", help="check an app's app.yaml and connector (reads only)")
+    join.add_argument("app_yaml")
+    join.set_defaults(run=cmd_connect)
     for sub in commands.choices.values():
         sub.add_argument("--app", default=None, metavar="NAME",
                          help=f"which app to work on (default: {connectors.default_name()})")
     return parser
 
 
-# Starting, breaking and resetting an app, and the evaluation on its injected faults, are built for the
-# default app only. A second app needs its own lifecycle code; Phase 8 does not connect one.
+# These are built for the default app. A second app supplies its own versions in lab/<name>/cli.py.
 DEFAULT_APP_ONLY = ("up", "down", "reset", "status", "deploy", "rollback", "logs", "break", "reveal",
                     "check-faults", "practice", "check-recovery", "eval", "report", "record")
+
+
+def lifecycle_of(name: str) -> dict:
+    """A second app's own start, break and evaluation commands, if lab/<name>/cli.py exists."""
+    if not (ROOT / "lab" / name / "cli.py").exists():
+        return {}
+    module = importlib.import_module(f"lab.{name}.cli")
+    return {"commands": module.COMMANDS, "team": module.NEEDS_TEAM}
 
 
 def main() -> None:
     args = build_parser().parse_args()
     try:
         app = connectors.use(args.app)
+        lifecycle = lifecycle_of(app.name) if app.name != connectors.default_name() else {}
+        if args.command in lifecycle.get("commands", {}):
+            if args.command in lifecycle["team"]:
+                use_venv()
+            lifecycle["commands"][args.command](args)
+            return
         if args.command in DEFAULT_APP_ONLY and app.name != connectors.default_name():
             raise ValueError(f"'{args.command}' is only available for the app {connectors.default_name()!r}: "
-                             f"starting, breaking and evaluating {app.name!r} needs its own lifecycle code, "
-                             "which is not built yet.")
+                             f"{app.name!r} has no code for it.")
         args.run(args)
     except (ValueError, RuntimeError, AIError) as error:
         sys.exit(f"Error: {error}")

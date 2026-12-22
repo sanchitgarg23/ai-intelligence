@@ -278,6 +278,8 @@ def test_no_shop_service_metric_or_path_appears_in_agent_code_or_templates() -> 
     files = agent_files()
     assert len(files) > 25 and any(f.suffix == ".txt" for f in files)
     assert scan(files, names) == []
+    for name in ("anonchat",):  # nor may any other app's names
+        assert scan(files, connectors.load(name).spec.names) == []
 
 
 def test_the_scan_really_catches_a_name(tmp_path: Path) -> None:
