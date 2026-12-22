@@ -1,5 +1,6 @@
 """The read-only tools an agent can call. Every result gets an evidence id and is saved."""
 import json
+import re
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
@@ -56,10 +57,24 @@ def __getattr__(name: str) -> Any:
     raise AttributeError(name)
 
 
+def error_text(error: str, limit: int = 300) -> str:
+    """The part of a long error that says what went wrong.
+
+    A Python traceback ends with it. A stack with "at ..." frames (Node.js, Java, .NET) starts with it, and
+    Java names deeper causes further down."""
+    if not re.search(r"\n\s+at ", error):
+        return error[-limit:]
+    lines = error.splitlines()
+    first = next(n for n, line in enumerate(lines) if line.lstrip().startswith("at "))
+    causes = [line for line in lines[first:] if line.startswith("Caused by:")]
+    rest = [line for line in lines[first:] if line not in causes]
+    return "\n".join(lines[:first] + causes + rest)[:limit]
+
+
 def shorten(line: dict[str, Any]) -> dict[str, Any]:
     keep = {k: v for k, v in line.items() if k not in ("release_id",) and v is not None}
     if "error" in keep:
-        keep["error"] = str(keep["error"])[-300:]  # the end of a traceback says what went wrong
+        keep["error"] = error_text(str(keep["error"]))
     if "request_id" in keep:
         keep["request_id"] = keep["request_id"][:8]
     return keep
