@@ -135,7 +135,9 @@ python run.py scan-secrets
 - The answer key accepts one service per incident, which understates the AI answers for database contention.
 - The team costs several times the tokens of one agent and did not score higher.
 - Built and tested on macOS. The continuous-integration workflow in `.github/workflows/` has not been run on GitHub yet.
-- Only the shop is connected. The connector interface is tested with a tiny pretend app that has only logs and source code, not with a real second app. Starting, breaking and evaluating an app (`up`, `break`, `eval` and similar) work for the shop only; `--app <name>` is accepted by every command, with `shop` as the default.
+- Two apps are connected: the shop (30 test incidents) and a second chat app (5 incidents, reported apart and too few to rank the methods). The second app runs from a copy outside this repo and its health is only watched while a fault or evaluation runs. Starting, breaking and evaluating an app work for those two only; `--app <name>` is accepted by every command, with `shop` as the default.
+- The agents cannot read a data store's own settings (for example Redis `CONFIG GET maxmemory`), so on the second app's memory-limit fault both methods answered "unknown" for the cause.
+- Two tests failed once in a full run of all suites and then passed 3 of 3 on rerun, and I did not find why: the cheat test (the sealed model asked for a tool and was refused, which the test counts as a failure) and the F10 recovery test (a 3-second timeout reading the status page). I changed nothing for either, so they may fail again.
 - The static site shows saved recordings of test incidents; the live view only runs locally.
 
 ## What I would do next
