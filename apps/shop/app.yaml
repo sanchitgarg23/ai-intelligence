@@ -38,6 +38,29 @@ release_example: rel-0004
 hints:
   start: python run.py up
   break: python run.py break --random
+# The numbers that say whether the app is healthy. "recovered" decides recovery, "alert" opens an incident.
+health:
+- key: success
+  label: Checkout success
+  format: percent
+  query: sum(rate(checkouts_total{outcome="success"}[15s])) / sum(rate(checkouts_total{outcome=~"success|failure"}[15s]))
+  recovered: {above: 0.99}
+  alert: {below: 0.90}
+  symptom: Checkout success rate is {value} (limit {limit})
+- key: p95
+  label: Response time p95
+  format: seconds
+  query: histogram_quantile(0.95, sum by (le) (rate(checkout_duration_seconds_bucket[15s])))
+  recovered: {below: 2.0}
+  alert: {above: 2.0}
+  symptom: 95th percentile checkout time is {value} (limit {limit})
+- key: traffic
+  label: Checkouts per second
+  format: rate
+  unit: checkouts
+  query: sum(rate(checkouts_total[15s]))
+recovery: {hold_seconds: 60, timeout_seconds: 180}
+alert: {hold_seconds: 30, clear_seconds: 30}
 history_seconds: 600
 metric_step_seconds: 2
 locations:

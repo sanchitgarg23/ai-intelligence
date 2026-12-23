@@ -103,7 +103,8 @@ services:
     environment:
       <<: *db-env
       DATA_DIR: /data
-    volumes: ["./data:/data"]
+      HEALTH_FILE: /app/health.yaml
+    volumes: ["./data:/data", "./apps/shop/app.yaml:/app/health.yaml:ro"]
     ports: ["127.0.0.1:${STATUS_PORT:-8080}:8000"]
     healthcheck: *healthcheck
     depends_on:

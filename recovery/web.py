@@ -10,13 +10,28 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+import connectors
 from recovery import gate as gates
+from recovery import watch as watching
 from recovery.desk import BUSY, Desk, evidence
 
 STYLE = """body{font:16px/1.5 system-ui,sans-serif;max-width:52rem;margin:2rem auto;padding:0 1rem;color:#1d1d1f}
 h2{font-size:1.05rem;margin-top:1.8rem}pre{background:#f4f4f5;padding:.6rem;white-space:pre-wrap;word-break:break-word}
 .action{border:2px solid #1d4ed8;border-radius:.5rem;padding:1rem}.bad{color:#b91c1c;font-weight:600}
 .good{color:#15803d;font-weight:600}button{font:inherit;padding:.4rem 1rem}input[type=text]{font:inherit;width:22rem}"""
+
+
+def show(format: str, value: float) -> str:
+    return f"{value:.1%}" if format == "percent" else f"{value:.2f}s" if format == "seconds" else f"{value:.1f}/s"
+
+
+def needs(number: dict[str, Any]) -> str:
+    """The recovery limit of one health number, in words."""
+    words = []
+    for side, limit in number["recovered"].items():
+        text = f"{limit:.0%}" if number["format"] == "percent" else f"{limit:g}s"
+        words.append(f"{'above' if side == 'above' else 'under'} {text}")
+    return " and ".join(words)
 
 
 def e(value: Any) -> str:
@@ -38,12 +53,14 @@ def page(desk: Desk, token: str, run_folder: Path) -> str:
         parts.append(f'<p class="bad">{e(desk.message)}</p>')
     if desk.progress:
         g = desk.progress
-        success = "no data" if g.get("success") is None else f"{g['success']:.1%}"
-        p95 = "no data" if g.get("p95") is None else f"{g['p95']:.2f}s"
+        spec = connectors.active().spec
+        shown = ", ".join(f"{n['label']} {'no data' if g.get(n['key']) is None else show(n['format'], g[n['key']])} "
+                          f"(needs {needs(n)})" for n in watching.ruled(spec))
+        unit = next((n["unit"] for n in spec.health if n.get("unit")), "requests")
         verdict = {True: '<span class="good">RECOVERED</span>', False: '<span class="bad">NOT RECOVERED</span>'}
-        parts.append(f"<h2>Recovery (decided by rules, not by AI)</h2><p>Success {success} (needs above 99%), "
-                     f"p95 {p95} (needs under 2s), healthy for {e(g.get('good_for', 0))}s of 60s. "
-                     f"Accepted about {e(g.get('accepted', 0))} checkouts, limited about {e(g.get('limited', 0))}. "
+        parts.append(f"<h2>Recovery (decided by rules, not by AI)</h2><p>{e(shown)}, "
+                     f"healthy for {e(g.get('good_for', 0))}s of {spec.recovery['hold_seconds']}s. "
+                     f"Accepted about {e(g.get('accepted', 0))} {e(unit)}, limited about {e(g.get('limited', 0))}. "
                      f"{verdict.get(g.get('recovered'), 'watching...')}</p>")
     parts.append(f"<h2>Cause</h2><p><b>{e(a.get('root_cause_category'))}</b> in <b>{e(a.get('affected_service'))}"
                  f"</b>, confidence {e(a.get('confidence'))}</p><p>{e(a.get('explanation'))}</p>")

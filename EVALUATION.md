@@ -97,3 +97,52 @@ too small for a fair comparison. For round 2 every AI method gets the same, larg
 
 The 4 round-1 team runs where an agent failed were all the Skeptic's verdict being rejected by the evidence-id
 rules (twice "an id that does not exist", twice "cite one of your own checks"). That is change 1 above.
+
+## Second app (anonchat)
+
+Written on 2026-12-21, before any agent ran on this app. Nothing here changes after a result is seen. These five
+incidents are reported apart from the shop's 30 and are never added to them.
+
+### Health numbers and limits (in `apps/anonchat/app.yaml`)
+
+A join counts as successful only if the user gets a partner within 10 seconds. An error, a crash, no answer in
+time and no partner are failures; a request the user got wrong is neither.
+
+| Number | Alert when (for 30 s) | Recovered when (for 60 s) |
+|---|---|---|
+| Match success | below 90% | above 99% |
+| Join response time p95 | above 1.8 s | below 1.8 s |
+| Joins per second | below 0.5 | not part of recovery |
+
+They come from a 10-minute healthy run with steady traffic (301 samples): match success 100% throughout, highest
+match p95 0.35 s, time-to-pair p95 0.24 s over the whole run, 1,196 successful joins and no other outcome.
+The p95 limit is 5 x 0.35 s = 1.75 s, rounded up to 1.8 s. Pairing stays at 10 s because time-to-pair p95 is
+far below 3 s.
+
+**The face check was only tested with random-noise pictures** (every answer was "Face not detected"), so no
+fault depends on a successful face match, and no health number covers the face check.
+
+### The five faults
+
+The copy is reset and healthy before each one; normal traffic runs for 90 to 130 s; then the fault starts.
+
+| Id | What is done | From a release? | Strict answer | Also accepted (second score) | Right action |
+|---|---|---|---|---|---|
+| N1 | Only users sharing two or more interests are paired | yes | code_bug / chat-server | | rollback_release |
+| N2 | The matching lock is no longer released when a user has to wait | yes | resource_leak / chat-server | code_bug | rollback_release |
+| N3 | The data store is stopped | no | dependency_outage / redis | | restart_service |
+| N4 | The data store gets a memory limit too small for writes; a harmless release goes out 60 s earlier | no | configuration_error / redis | | restart_service |
+| N5 | An invalid entry in the waiting queue makes every match attempt crash | no | bad_data / redis | chat-server | none or restart_service |
+
+Checked without any agent: each fault raised an alert within 45 s; rollback repaired N1 and N2; restarting redis
+repaired N3, N4 and N5. N5 first listed only "none". A restart repairs it here because this copy's redis keeps
+nothing on disk (with a persistent redis it would not), so both answers count. That was changed before any agent ran.
+
+### Scoring and conditions
+
+Strict: cause category and service both match the strict answer. Second score: any accepted category and service.
+Right action: one of the actions in the last column. Same model, budgets and tool limits as the shop's runs; the
+agents and their instructions are unchanged. The agents have no database tool for this app and are told it is not
+available. A long source file is shown in numbered sections so that each fits in one tool result. Only
+rollback_release can be run (tested to repair and to reverse); restart_service is suggest-only. Five incidents are
+too few to say which method is better.

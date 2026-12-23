@@ -11,10 +11,23 @@ from dashboard import recording
 from investigation import runner, snapshot
 from lab import incident
 from recovery import app
+from recovery import watch as watching
 from recovery import gate as gates
 from recovery.audit import Audit
 from recovery.desk import Desk
 from recovery.gate import Gate
+from recovery.web import needs
+
+
+def health_view(numbers: dict[str, Any]) -> dict[str, Any]:
+    """The app's health numbers with their labels and limits, so the page hard-codes none of them."""
+    spec = connectors.active().spec
+    items = [{"label": n["label"], "format": n["format"], "value": numbers.get(n["key"])} for n in spec.health]
+    lines = [{"label": n["label"], "format": n["format"], "needs": needs(n),
+              "limit": next(iter(n["recovered"].values()))} for n in watching.ruled(spec)]
+    return {"reachable": bool(numbers), "good": watching.is_good(numbers, spec), "items": items, "lines": lines,
+            "rules": " and ".join(f"{line['label']} {line['needs']}" for line in lines),
+            "hold_seconds": spec.recovery["hold_seconds"]}
 
 
 def is_test_incident(incident_id: str) -> bool:
@@ -39,7 +52,7 @@ class Live:
     def _sample(self) -> None:
         while True:
             numbers = self.world.numbers()
-            self.series.append([time.time(), numbers.get("success"), numbers.get("p95")])
+            self.series.append([time.time(), *(numbers.get(n["key"]) for n in watching.ruled())])
             time.sleep(3)
 
     def incident_id(self) -> str | None:
@@ -93,8 +106,7 @@ class Live:
 
     def state(self) -> dict[str, Any]:
         numbers = self.world.numbers()
-        health = {"reachable": bool(numbers), "success": numbers.get("success"), "p95": numbers.get("p95"),
-                  "traffic": numbers.get("traffic")}
+        health = health_view(numbers)
         spec = connectors.active().spec
         about = {"name": spec.name, "title": spec.title, "start": spec.hints.get("start", ""),
                  "break": spec.hints.get("break", "")}
