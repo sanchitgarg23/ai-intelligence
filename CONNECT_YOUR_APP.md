@@ -36,9 +36,11 @@ with `--app <name>`.
   "database: not available"; their faults have to show up in logs, metrics or health.
 - Very large source files are shown to agents in numbered sections, and one tool result holds 3,500 characters.
 
-## Known limit: error text outside Python
+## Known limit: no way to read the data store's own settings
 
-The log search shows only the last 300 characters of an error, because a Python traceback ends with what went
-wrong. Node.js, Java and other stacks start with it, so there the message can be cut away and only stack frames
-remain. Until this is changed in the agents' tools, expect missed causes on such apps when the message itself is
-the clue.
+The agents can read logs, metrics, releases, source and whether each component runs. They cannot read a data
+store's settings or memory use (for example Redis `CONFIG GET maxmemory` or `INFO memory`). When a store
+refuses writes because it is full, they can name the store and quote its error, but cannot tell a limit that
+was lowered from data that piled up, so they answer "unknown" for the cause. On the second app's memory-limit
+fault both methods did exactly that, with and without the log fix. Adding a settings reader means a new tool
+for every agent, so it is left out until it is decided on purpose.
