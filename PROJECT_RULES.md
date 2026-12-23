@@ -14,3 +14,5 @@
   or instruction templates; a test fails if one appears there. A connector that lacks a part must say so: the
   tool returns "not available" and the agent must say what it could not check. The rules on approval, tool
   permission, untrusted text and secret answers are never relaxed for an app.
+- Never commit or push unless every test passed in that same run. Use `python run.py commit "<message>" [--push]`:
+  it runs the unit tests (which include the answer-leak test) and the secret scan, and commits only if all pass.

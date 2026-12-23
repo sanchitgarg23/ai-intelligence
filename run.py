@@ -233,6 +233,11 @@ def cmd_scan_secrets(_: argparse.Namespace) -> None:
     print("No secret found: no key pattern, no .env or answer file, and no value from your .env.")
 
 
+def cmd_commit(args: argparse.Namespace) -> None:
+    from tools import safe_commit
+    sys.exit(safe_commit.commit(args.message, args.push))
+
+
 def cmd_inspect(args: argparse.Namespace) -> None:
     from tools import inspect_app
     print(inspect_app.report(args.path))
@@ -388,6 +393,10 @@ def build_parser() -> argparse.ArgumentParser:
     test = commands.add_parser("test", help="run automated tests")
     test.add_argument("--live", action="store_true", help="tests that need the running shop")
     test.set_defaults(run=cmd_test)
+    save = commands.add_parser("commit", help="commit only if all unit tests, the leak test and the secret scan pass")
+    save.add_argument("message")
+    save.add_argument("--push", action="store_true", help="push the current branch after the commit")
+    save.set_defaults(run=cmd_commit)
     look_at = commands.add_parser("inspect", help="what a folder offers an investigation (reads only)")
     look_at.add_argument("path")
     look_at.set_defaults(run=cmd_inspect)
